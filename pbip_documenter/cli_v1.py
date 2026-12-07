@@ -20,7 +20,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from copiloter import PbipProject, _resolve_reports_dir
-from pbip_documenter.cli_artifacts import artifact_record, file_sha256, manifest_path, write_manifest
+from pbip_documenter.cli_artifacts import artifact_record, manifest_path, write_manifest
 from pbip_documenter.cli_validation import (
     SCHEMA_VERSION,
     diagnostic,
@@ -31,7 +31,6 @@ from pbip_documenter.cli_validation import (
     validate_project,
 )
 from pbip_documenter.config import VERSION
-from pbip_documenter.continuity import package as continuity_package
 from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan, open_in_word
 from pbip_documenter.ui import Console, plural
 
@@ -393,7 +392,8 @@ def _output_problems(
 
 def _run_generate(
     args: argparse.Namespace, projects: list[PbipProject],
-    results: list[dict[str, Any]], paths: list[str], plans: list[Plan],
+    results: list[dict[str, Any]], summaries: list[dict[str, Any]],
+    paths: list[str], plans: list[Plan],
 ) -> tuple[int, list[str], list[dict[str, str]], list[dict[str, Any]]]:
     from pbip_documenter import cli
 
@@ -402,54 +402,36 @@ def _run_generate(
     if args.dry_run:
         return EXIT_OK, [], [], []
 
+    found_template = cli.find_template(args.template)
+    template_path = found_template if found_template and Path(found_template).is_file() else None
+    found_logo = _resolved_logo(args)
+    logo_path = str(found_logo) if found_logo else None
+
     outputs: list[str] = []
     artifacts: list[dict[str, Any]] = []
-    for project, result, raw_path, plan in zip(projects, results, paths, plans, strict=True):
+    for project, result, summary, raw_path, plan in zip(projects, results, summaries, paths, plans, strict=True):
         if plan.status == "current":
             continue
         document = Path(raw_path)
-        legacy_args = [
-            str(project.project_dir), "--mode", args.mode, "--output", str(document),
-            "--expect-source-sha256", result["source_sha256"], "--document-version", plan.version,
-        ]
-        if plan.previous:
-            legacy_args += ["--previous", str(plan.previous.path), "--expect-previous-sha256", plan.previous.sha256]
-        else:
-            legacy_args += ["--fresh"]
-        if args.template:
-            legacy_args += ["--template", str(args.template)]
-        if logo := _resolved_logo(args):
-            legacy_args += ["--logo", str(logo)]
-        if args.no_overwrite:
-            legacy_args += ["--no-overwrite"]
-        captured = io.StringIO()
-        with contextlib.redirect_stdout(captured), contextlib.redirect_stderr(io.StringIO()):
-            code = cli.main(legacy_args)
-        if code:
-            coded = re.search(r"ERROR \[([A-Z_]+)\]: (.*)", captured.getvalue())
-            if code == EXIT_VALIDATION and plan.previous and file_sha256(plan.previous.path) != plan.previous.sha256:
-                return EXIT_VALIDATION, outputs, [
-                    diagnostic("PREDECESSOR_CHANGED", "error", "Previous document changed during generation",
-                               project.name)
-                ], artifacts
-            if code == EXIT_VALIDATION:
-                return EXIT_VALIDATION, outputs, [
-                    diagnostic("SOURCE_CHANGED", "error", "Source changed during generation", project.name)
-                ], artifacts
-            if coded and code == EXIT_USAGE:  # a specific, actionable refusal from the generator
-                return EXIT_USAGE, outputs, [diagnostic(coded.group(1), "error", coded.group(2).strip())], artifacts
-            reason = coded.group(2).strip() if coded else ""
-            return EXIT_INTERNAL, outputs, [
-                diagnostic("GENERATION_FAILED", "error", f"Generation failed for {project.name}"
-                           + (f": {reason}" if reason else ""))
-            ], artifacts
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            outcome = cli.generate_project_document(
+                project,
+                summary,
+                plan,
+                mode=args.mode,
+                logo_path=logo_path,
+                template_path=template_path,
+                no_overwrite=args.no_overwrite,
+                expect_source_sha256=result["source_sha256"],
+                expect_previous_sha256=plan.previous.sha256 if plan.previous else None,
+            )
+        if outcome.exit_code:
+            code_name = outcome.error_code or "GENERATION_FAILED"
+            message = outcome.error_message or f"Generation failed for {project.name}"
+            return outcome.exit_code, outputs, [diagnostic(code_name, "error", message)], artifacts
         if not document.is_file() or document.stat().st_size <= 0:
             return EXIT_INTERNAL, outputs, [
                 diagnostic("OUTPUT_MISSING", "error", "Generated document could not be verified", raw_path)
-            ], artifacts
-        if source_fingerprint(project) != result["source_sha256"]:
-            return EXIT_INTERNAL, outputs, [
-                diagnostic("SOURCE_CHANGED", "error", "Source changed during generation", project.name)
             ], artifacts
         record = artifact_record(
             document, project=project.name, source_sha256=result["source_sha256"],
@@ -463,18 +445,6 @@ def _run_generate(
         artifacts.append(record)
         outputs.append(str(document.resolve()))
     return EXIT_OK, outputs, [], artifacts
-
-
-def _finish_report(plan: Plan, document: Path) -> None:
-    """Replace the planning-time estimate with what the generator actually wrote."""
-    if plan.inherit is None or plan.status == "current":
-        return
-    try:
-        meta, _ = continuity_package.read_meta(document)
-    except continuity_package.PackageError:
-        return
-    if meta is not None:
-        plan.inherit.not_carried = int(meta.get("not_carried", 0))
 
 
 def _doctor(template: Path | None) -> dict[str, Any]:
@@ -555,12 +525,10 @@ def main(argv: Sequence[str] | None = None) -> int:
                 errors.extend(precheck)
                 code = EXIT_USAGE
             elif code == EXIT_OK and not args.dry_run:
-                code, outputs, generation_errors, artifacts = _run_generate(args, projects, results, planned, plans)
+                code, outputs, generation_errors, artifacts = _run_generate(
+                    args, projects, results, summaries, planned, plans
+                )
                 errors.extend(generation_errors)
-                written = set(outputs)
-                for plan, path in zip(plans, planned, strict=True):
-                    if path in written:  # a batch that stopped early leaves the rest unwritten
-                        _finish_report(plan, Path(path))
         payload = _result(
             args.command, code, projects=results, diagnostics=errors, outputs=outputs,
             **({"planned_outputs": planned, "dry_run": args.dry_run, "artifacts": artifacts,

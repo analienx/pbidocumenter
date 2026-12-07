@@ -210,3 +210,41 @@ def test_a_refused_option_is_reported_before_any_continuity_problem(
     code, result = call_json(capsys, ["generate", str(project), "--output-dir", str(out),
                                       "--logo", str(bad), "--json"])
     assert code == 2 and [d["code"] for d in result["diagnostics"]] == ["LOGO_INVALID"]
+
+
+def test_generate_parses_and_plans_once_without_invoking_legacy_cli(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """cli_v1 generate shares the document engine directly instead of re-running cli.main."""
+    from pbip_documenter import cli, cli_v1, cli_validation
+    from pbip_documenter.tests.helpers import mini_project
+
+    project = mini_project(tmp_path / "src", "SinglePass")
+    out = tmp_path / "out"
+
+    parse_calls = 0
+    plan_calls = 0
+    real_validate = cli_validation.build_project_summary
+    real_make_plan = cli_v1.make_plan
+
+    def counted_parse(*args: Any, **kwargs: Any) -> Any:
+        nonlocal parse_calls
+        parse_calls += 1
+        return real_validate(*args, **kwargs)
+
+    def counted_plan(*args: Any, **kwargs: Any) -> Any:
+        nonlocal plan_calls
+        plan_calls += 1
+        return real_make_plan(*args, **kwargs)
+
+    monkeypatch.setattr(cli_validation, "build_project_summary", counted_parse)
+    monkeypatch.setattr(cli, "build_project_summary", counted_parse)
+    monkeypatch.setattr(cli_v1, "make_plan", counted_plan)
+    monkeypatch.setattr(cli, "make_plan", counted_plan)
+    monkeypatch.setattr(cli, "main", lambda *_a, **_k: pytest.fail("cli_v1 must not shell out to cli.main"))
+
+    code, result = call_json(capsys, ["generate", str(project), "--output-dir", str(out), "--json"])
+    assert code == 0
+    assert result["status"] == "ok"
+    assert parse_calls == 1
+    assert plan_calls == 1
