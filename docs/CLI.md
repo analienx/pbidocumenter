@@ -58,6 +58,10 @@ Each project gets its own directory, document and optional manifest. Any source-
 
 Explicit templates must be valid Word DOCX archives; unsupported logo file extensions and invalid output extensions are rejected early. The historical command remains compatible.
 
+### Logo
+
+The page header's logo cell shows a neutral built-in mark by default. To use your own, either pass `--logo company.png` or save the file as `logo.png` (also `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tif`, `.tiff`) in the working folder or its `Templates` folder; it is then used on every run without an option. Order: `--logo`, then `logo.*` in the working folder, then in `Templates`. Export a PNG with a transparent or white background, at least 600 px wide; it is scaled to fit about 1.85 x 0.48 in, keeping its proportions. SVG is not supported. A corrupt or unsupported file stops the run with `LOGO_INVALID` before anything is written. A template that already has its own logo (no "ORG logo" placeholder) is left as it is unless a logo is supplied. Changing the logo counts as a changed setting, so the next run writes a new version.
+
 ## Stable machine-readable output
 
 With --json, each command prints **exactly one JSON object** on stdout. No banner, progress output or human prose contaminates the machine result. Every result has:

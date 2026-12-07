@@ -19,12 +19,15 @@ from pathlib import Path
 from typing import Any, NoReturn
 from zipfile import BadZipFile, ZipFile
 
+from docx.image.image import Image as DocxImage
+
 from copiloter import PbipProject, _resolve_reports_dir
 from pbip_documenter.cli_artifacts import artifact_record, file_sha256, manifest_path, write_manifest
 from pbip_documenter.cli_validation import SCHEMA_VERSION, diagnostic, inventory, source_fingerprint, validate_project
 from pbip_documenter.config import VERSION
 from pbip_documenter.continuity import package as continuity_package
 from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan, open_in_word
+from pbip_documenter.docx_render.template import LOGO_SUFFIXES
 
 COMMANDS = {"generate", "validate", "inspect", "doctor"}
 EXIT_OK = 0
@@ -233,11 +236,12 @@ def _plan_all(
 
     found = find_template(args.template)
     template = Path(found) if found else None  # same resolution as the generator, or fingerprints diverge
+    logo = _resolved_logo(args)
     for project, result, summary in zip(projects, results, summaries, strict=True):
         try:
             plan = make_plan(
                 project_name=project.name, summary=summary, source_sha256=result["source_sha256"], mode=args.mode,
-                template=template, logo=args.logo, search_dir=explicit.parent if explicit else base / project.name,
+                template=template, logo=logo, search_dir=explicit.parent if explicit else base / project.name,
                 explicit_output=explicit, previous=args.previous.expanduser().resolve() if args.previous else None,
                 fresh=args.fresh, force=args.force, document_version=args.document_version,
             )
@@ -256,6 +260,28 @@ def _plan_all(
                                        plan.previous.path.name))
         plans.append(plan)
     return plans, problems
+
+
+def _resolved_logo(args: argparse.Namespace) -> Path | None:
+    """The logo exactly as the generator will resolve it, so the planner's fingerprint and the document agree."""
+    from pbip_documenter.cli import find_logo
+
+    found = find_logo(args.logo)
+    return Path(found) if found else None
+
+
+def _logo_problem(logo: Path) -> dict[str, str] | None:
+    if not logo.is_file():
+        return diagnostic("LOGO_NOT_FOUND", "error", "Logo path does not exist")
+    if logo.suffix.lower() == ".svg":
+        return diagnostic("LOGO_INVALID", "error", f"{logo.name}: SVG logos are not supported; export a PNG")
+    try:
+        if logo.suffix.lower() not in LOGO_SUFFIXES:
+            raise ValueError(logo.suffix)
+        DocxImage.from_file(str(logo))
+    except Exception:
+        return diagnostic("LOGO_INVALID", "error", f"{logo.name} is not a readable PNG, JPEG, GIF, BMP or TIFF image")
+    return None
 
 
 def _generate_precheck(
@@ -278,10 +304,9 @@ def _generate_precheck(
                         problems.append(diagnostic("TEMPLATE_INVALID", "error", "Template is not a valid Word document"))
             except (OSError, BadZipFile):
                 problems.append(diagnostic("TEMPLATE_INVALID", "error", "Template is not a valid DOCX archive"))
-    if args.logo and not args.logo.is_file():
-        problems.append(diagnostic("LOGO_NOT_FOUND", "error", "Logo path does not exist"))
-    elif args.logo and args.logo.suffix.lower() not in {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff"}:
-        problems.append(diagnostic("LOGO_INVALID", "error", "Logo must be a supported raster image"))
+    logo = _resolved_logo(args)
+    if logo and (problem := _logo_problem(logo)):
+        problems.append(problem)
     if args.output and args.output.suffix.lower() != ".docx":
         problems.append(diagnostic("OUTPUT_INVALID", "error", "Word output filename must end with .docx"))
     if args.output_dir and args.output_dir.exists() and not args.output_dir.is_dir():
@@ -332,8 +357,8 @@ def _run_generate(
             legacy_args += ["--fresh"]
         if args.template:
             legacy_args += ["--template", str(args.template)]
-        if args.logo:
-            legacy_args += ["--logo", str(args.logo)]
+        if logo := _resolved_logo(args):
+            legacy_args += ["--logo", str(logo)]
         if args.no_overwrite:
             legacy_args += ["--no-overwrite"]
         captured = io.StringIO()

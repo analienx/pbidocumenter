@@ -18,6 +18,7 @@ from pbip_documenter.config import VERSION
 from pbip_documenter.continuity import package
 from pbip_documenter.continuity.plan import ContinuityError, check_replaceable, make_plan
 from pbip_documenter.dependencies import augmentation_enabled
+from pbip_documenter.docx_render.template import LOGO_SUFFIXES
 from pbip_documenter.services.document_service import build_doc
 
 
@@ -74,6 +75,21 @@ def find_template(explicit: typing.Any = None) -> str | None:
     return None
 
 
+def find_logo(explicit: typing.Any = None) -> str | None:
+    """The explicit logo, else a ``logo.png`` (or .jpg ...) left in the working folder or ``Templates``.
+
+    None means the built-in mark. Names are tried in a fixed order so the same folder always gives the same logo.
+    """
+    if explicit:
+        return str(explicit)
+    for base in [Path.cwd(), Path.cwd() / "Templates", BUNDLE_DIR, BUNDLE_DIR / "Templates"]:
+        for suffix in LOGO_SUFFIXES:
+            candidate = base / f"logo{suffix}"
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
 def main(argv: Sequence[str] | None = None) -> typing.Any:
     """
     Main entry point for the CLI.
@@ -112,6 +128,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     REPORTS_DIR = _resolve_reports_dir(args.reports_dir)
 
     template_path = find_template(args.template)
+    logo_path = find_logo(args.logo)
 
     _print_banner()
 
@@ -120,6 +137,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     else:
         print("No template found - building from scratch")
         template_path = None
+    print(f"Logo: {logo_path}" if logo_path else "Logo: built-in (use --logo, or save logo.png next to Reports)")
 
     print(f"documenter.py v{VERSION} (mode: {args.mode})")
     print(f"Using copiloter.py v{COP_VER}")
@@ -199,7 +217,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         try:
             plan = make_plan(
                 project_name=proj.name, summary=summary, source_sha256=source_fingerprint(proj), mode=args.mode,
-                template=Path(template_path) if template_path else None, logo=Path(args.logo) if args.logo else None,
+                template=Path(template_path) if template_path else None, logo=Path(logo_path) if logo_path else None,
                 search_dir=explicit.parent if explicit else Path.cwd() / "Exported Documents" / proj.name,
                 explicit_output=explicit, previous=args.previous, fresh=args.fresh, force=args.force,
                 document_version=args.document_version,
@@ -224,7 +242,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         print(f"  Building {args.mode} document...")
 
         ctx = plan.context()
-        doc = build_doc(summary, args.mode, args.logo, template_path, augmentation=augmentation, continuity=ctx)
+        doc = build_doc(summary, args.mode, logo_path, template_path, augmentation=augmentation, continuity=ctx)
         if plan.inherit:
             counts = plan.report()["contributions"]
             print(f"  Carried {counts['carried']} owner contribution(s); {counts['needs_review']} need review; "

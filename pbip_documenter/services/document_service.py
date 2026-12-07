@@ -928,7 +928,8 @@ def build_doc(
         doc = Document(template_path)
         _clear_template_body(doc)
         _update_template_header(
-            doc, report_name, rpt.get("logical_id", ""), sm.get("logical_id", ""), version=continuity.version
+            doc, report_name, rpt.get("logical_id", ""), sm.get("logical_id", ""), version=continuity.version,
+            logo=logo_path,
         )
         # Capture template header/footer refs immediately while intact —
         # before any section breaks overwrite them.

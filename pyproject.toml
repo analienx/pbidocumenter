@@ -109,7 +109,7 @@ py-modules = ["copiloter"]
 version = {attr = "pbip_documenter.version.__version__"}
 
 [tool.setuptools.package-data]
-pbip_documenter = ["py.typed"]
+pbip_documenter = ["py.typed", "assets/*.png"]
 
 [tool.ruff]
 target-version = "py310"
