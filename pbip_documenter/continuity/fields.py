@@ -52,6 +52,7 @@ FIELDS: tuple[Field, ...] = (
     Field("doc.owner", (_row(DOC, "Document Owner"),), defaults=(TBC,)),
     Field("business_owner", (_row(DOC, "Business Owner"), _row(SUP, "Business Owner")), defaults=(TBC,)),
     Field("doc.classification", (_row(DOC, "Classification / GxP"),), defaults=(TBC,)),
+    Field("doc.id", (_row(DOC, "Document ID"),), defaults=(TBC,), introduced=True),
     Field("doc.cmdb_id", (_row(DOC, "CMDB ID"), Place("row", DOC, "Project / CMDB ID", legacy=True)),
           defaults=(TBC,)),
     Field("doc.release", (_row(DOC, "Related Change / Release"),), reset=True),

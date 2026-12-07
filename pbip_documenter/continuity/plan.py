@@ -131,7 +131,7 @@ def _row_text(doc: Any, label: str) -> str:
 
 
 def _legacy_matches(doc: Any, logical_id: str | None, report_name: str) -> bool:
-    cmdb = _row_text(doc, "Project / CMDB ID")
+    cmdb = _row_text(doc, "Report ID") or _row_text(doc, "Project / CMDB ID")
     if valid_id(logical_id) and valid_id(cmdb):
         return cmdb == logical_id
     return _row_text(doc, "Solution / Report Name").casefold() == report_name.casefold()

@@ -30,6 +30,7 @@ REFRESH = Place("row", "2.2 Connectivity and refresh", "Refresh schedule")
 PURPOSE = Place("block", "1.1 Purpose")
 SCOPE = Place("block", "Business scope")
 CMDB = Place("row", "Document control", "CMDB ID")
+DOCID = Place("row", "Document control", "Document ID")
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 PNG = base64.b64decode(
@@ -405,7 +406,7 @@ def test_unsupported_image_format_is_left_behind_not_a_crash() -> None:
     assert skipped == 1 and "image in an unsupported format" in clones[0].xpath("string(.)")
 
 
-def test_page_header_follows_the_owners_cmdb_id(
+def test_page_header_follows_the_owners_document_and_cmdb_ids(
     tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     def header(path: Path) -> str:
@@ -416,10 +417,14 @@ def test_page_header_follows_the_owners_cmdb_id(
     _, first = gen(capsys, project, out)
     v10 = Path(first["outputs"][0])
     assert "[To be confirmed]" in header(v10) and "Revision: 1.0" in header(v10)
-    edit(v10, v10, {CMDB: ["CI0012345"]})
+    edit(v10, v10, {CMDB: ["CI0012345"], DOCID: ["DOC-2026-0042"]})
     _, second = gen(capsys, project, out, "--force")
-    text = header(Path(second["outputs"][0]))
-    assert "CI0012345" in text and "Revision: 1.1" in text and "[To be confirmed]" not in text.split("CMDB ID:")[1]
+    v11 = Path(second["outputs"][0])
+    text = header(v11)
+    assert "CI0012345" in text and "DOC-2026-0042" in text and "Revision: 1.1" in text
+    assert "[To be confirmed]" not in text
+    assert field(v11, DOCID) == "DOC-2026-0042" and field(v11, CMDB) == "CI0012345"  # and in the body
+    assert field(v11, Place("row", "Document control", "Report ID"))  # the generated technical ID stays visible
 
 
 def test_text_box_copies_added_by_word_are_not_counted_as_text() -> None:

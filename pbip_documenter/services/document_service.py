@@ -957,7 +957,8 @@ def build_doc(
         doc,
         [
             ("Solution / Report Name", report_name),
-            ("Project / CMDB ID", rpt.get("logical_id", "\u2014")),
+            ("Report ID", rpt.get("logical_id", "\u2014")),
+            ("Document ID", "[To be confirmed]"),
             ("CMDB ID", "[To be confirmed]"),
             ("Version", continuity.version),
             ("Document Date", datetime.now().strftime("%Y-%m-%d")),
@@ -1850,7 +1851,7 @@ def build_doc(
 
     continuity.finish(doc)
     if template_path:  # the header repeats the IDs, so it must follow the carried-forward owner value
-        _set_header_ids(doc, rpt.get("logical_id", ""), continuity.field_text(doc, "doc.cmdb_id"))
+        _set_header_ids(doc, continuity.field_text(doc, "doc.id"), continuity.field_text(doc, "doc.cmdb_id"))
     _remove_unnecessary_breaks(doc)
     bookmark_navigation_targets(doc)
     return doc
