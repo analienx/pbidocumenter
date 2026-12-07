@@ -20,15 +20,16 @@ logger = logging.getLogger(__name__)
 
 
 def _safe_get(series: typing.Any, key: typing.Any, default: typing.Any = "") -> typing.Any:
-    """Safely get a value from a pandas Series, handling pd.NA values.
-
-    Unlike .get() with `or` which fails on pd.NA (boolean value of NA is ambiguous),
-    this function converts pd.NA to the default value.
-    """
+    """Safely get a value from a pandas Series, handling None, pd.NA, and float/numpy NaN."""
     value = series.get(key)
-    # Check for pandas NA explicitly since pd.NA | default raises TypeError
-    if value is None or (isinstance(value, type(pd.NA)) and pd.isna(value)):
+    if value is None:
         return default
+    if not isinstance(value, (list, dict, tuple, set)):
+        try:
+            if bool(pd.isna(value)):
+                return default
+        except (TypeError, ValueError):
+            pass
     return value
 
 

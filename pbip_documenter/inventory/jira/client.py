@@ -5,10 +5,21 @@ import logging
 import time
 import typing
 from typing import Any
+from urllib.parse import quote, urlsplit
 
 import requests
 
 logger = logging.getLogger(__name__)
+_MAX_RETRY_AFTER_SECONDS = 300.0
+
+
+def _retry_delay(raw_header: str | None, default: float) -> float:
+    if raw_header is not None:
+        try:
+            return max(0.0, min(float(raw_header.strip()), _MAX_RETRY_AFTER_SECONDS))
+        except ValueError:
+            pass
+    return max(0.0, min(default, _MAX_RETRY_AFTER_SECONDS))
 
 
 class JiraClient:
@@ -22,11 +33,18 @@ class JiraClient:
         self: typing.Any,
         auth: typing.Any,
         page_size: int = DEFAULT_PAGE_SIZE,
-        project_key: str = "<JIRA_PROJECT_KEY>",
+        project_key: str = "",
     ) -> None:
         self.auth = auth
         self.page_size = page_size
         self.project_key = project_key
+
+    def _base_url(self: typing.Any) -> str:
+        raw = str(self.auth.base_url or "").strip().rstrip("/")
+        parsed = urlsplit(raw)
+        if parsed.scheme.lower() != "https" or not parsed.hostname:
+            raise ValueError("Jira base_url must be a valid https:// URL")
+        return raw
 
     def _get_headers(self: typing.Any) -> typing.Any:
         """Get request headers with authorization."""
@@ -39,23 +57,17 @@ class JiraClient:
         }
 
     def _handle_throttle(self: typing.Any, response: requests.Response, attempt: int) -> typing.Any:
-        """
-        Handle throttling by checking for 429 status.
-        Returns True if should retry.
-        """
-        if response.status_code == 429:
-            retry_after = int(response.headers.get("Retry-After", self.BACKOFF_BASE_SECONDS * (2**attempt)))
+        """Handle throttling (429). Sleeps and returns True only when retries remain."""
+        if response.status_code == 429 and attempt < self.MAX_RETRIES - 1:
+            retry_after = _retry_delay(response.headers.get("Retry-After"), self.BACKOFF_BASE_SECONDS * (2**attempt))
             logger.warning(f"Throttled (429). Waiting {retry_after}s before retry {attempt + 1}")
             time.sleep(retry_after)
             return True
         return False
 
     def _handle_error(self: typing.Any, response: requests.Response, attempt: int) -> typing.Any:
-        """
-        Handle other errors with exponential backoff.
-        Returns True if should retry.
-        """
-        if response.status_code >= 500:
+        """Handle 5xx errors with exponential backoff when retries remain."""
+        if response.status_code >= 500 and attempt < self.MAX_RETRIES - 1:
             backoff = self.BACKOFF_BASE_SECONDS * (2**attempt)
             logger.warning(f"Server error {response.status_code}. Waiting {backoff}s before retry {attempt + 1}")
             time.sleep(backoff)
@@ -112,11 +124,11 @@ class JiraClient:
             List of issue dictionaries.
         """
         if jql is None:
-            jql = f"project = {self.project_key}"
+            jql = f"project = {self.project_key}" if self.project_key else "ORDER BY updated DESC"
 
         logger.info(f"Searching Jira issues with JQL: {jql}")
 
-        url = f"{self.auth.base_url}/rest/api/3/search/jql"
+        url = f"{self._base_url()}/rest/api/3/search/jql"
         results: list[typing.Any] = []
         next_page_token: str | None = None
         seen_tokens: set[str] = set()
@@ -160,7 +172,10 @@ class JiraClient:
 
     def get_issue(self: typing.Any, issue_key: str, fields: list[str] | None = None) -> typing.Any:
         """Get a single issue by key."""
-        url = f"{self.auth.base_url}/rest/api/3/issue/{issue_key}"
+        clean_key = str(issue_key or "").strip()
+        if not clean_key or "/" in clean_key or "\\" in clean_key or ".." in clean_key:
+            raise ValueError(f"Invalid Jira issue key: {issue_key!r}")
+        url = f"{self._base_url()}/rest/api/3/issue/{quote(clean_key, safe='')}"
         params: dict[str, Any] = {}
 
         if fields:

@@ -5,6 +5,7 @@ import os
 import typing
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import quote, urlsplit
 
 
 class DownloadConfigError(ValueError):
@@ -92,9 +93,9 @@ class DownloadConfig:
             report_inventory_suffix=get_value("REPORT_INVENTORY_SUFFIX", ".json"),
             report_inventory_cache_name=get_value("REPORT_INVENTORY_CACHE_NAME", "report-links.json"),
             jira_details_file_id=get_value("JIRA_DETAILS_FILE_ID"),
-            jira_details_prefix=get_value("JIRA_DETAILS_PREFIX", "JiraDetails_<JIRA_PROJECT_KEY>"),
+            jira_details_prefix=get_value("JIRA_DETAILS_PREFIX", "JiraDetails"),
             jira_details_suffix=get_value("JIRA_DETAILS_SUFFIX"),  # None for any extension
-            jira_details_cache_name=get_value("JIRA_DETAILS_CACHE_NAME", "jira-details-odna"),
+            jira_details_cache_name=get_value("JIRA_DETAILS_CACHE_NAME", "jira-details"),
             timeout_seconds=int(get_value("DOWNLOADS_TIMEOUT_SECONDS", "180")),
             poll_seconds=int(get_value("DOWNLOADS_POLL_SECONDS", "2")),
             cache_root=Path(get_value("CACHE_ROOT", "cache")),
@@ -120,9 +121,12 @@ class DownloadConfig:
         ]
 
     def build_download_url(self: typing.Any, file_id: str) -> typing.Any:
-        """Build SharePoint download URL from file ID."""
-        base_url = self.sharepoint_site_url.rstrip("/")
-        return f"{base_url}/_layouts/15/download.aspx?UniqueId={file_id}"
+        """Build SharePoint download URL from file ID, requiring an HTTPS host."""
+        parsed = urlsplit(str(self.sharepoint_site_url or "").strip())
+        if parsed.scheme.lower() != "https" or not parsed.hostname:
+            raise DownloadConfigError("SHAREPOINT_SITE_URL must be a valid https:// URL")
+        base_url = self.sharepoint_site_url.strip().rstrip("/")
+        return f"{base_url}/_layouts/15/download.aspx?UniqueId={quote(str(file_id), safe='')}"
 
     def __post_init__(self: typing.Any) -> typing.Any:
         """Convert cache_root to Path if it's a string."""

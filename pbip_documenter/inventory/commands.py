@@ -1,6 +1,7 @@
 """Public operational commands for inventory refresh and status."""
 
 import logging
+import re
 import typing
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -173,9 +174,13 @@ def refreshJira(
 
     cache_paths = CachePaths(config.cache_root)
 
-    # Build JQL for project
-    jql = f"project = {config.jira_project_key}"
-    fields = config.jira_fields.split(",") if config.jira_fields else None
+    # Build JQL for project (validate project key to prevent malformed/injected JQL)
+    project_key = str(config.jira_project_key or "").strip()
+    if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{0,31}", project_key):
+        raise ValueError(f"Invalid or missing JIRA_PROJECT_KEY: {project_key!r}")
+    jql = f"project = {project_key}"
+    fields = [f.strip() for f in config.jira_fields.split(",") if f.strip()] if config.jira_fields else None
+    expand = [e.strip() for e in config.jira_expand.split(",") if e.strip()] if config.jira_expand else None
 
     service = JiraService(
         auth=auth,
@@ -183,6 +188,8 @@ def refreshJira(
         freshness_threshold_hours=config.freshness_threshold_hours,
         jql=jql,
         fields=fields,
+        expand=expand,
+        page_size=config.jira_page_size,
     )
 
     result = service.refresh(force=force)

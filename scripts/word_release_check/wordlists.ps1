@@ -4,8 +4,13 @@ $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object I
 $word = New-Object -ComObject Word.Application
 Start-Sleep -Milliseconds 800
 $mine = @(Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id } | ForEach-Object Id)
-if ($mine.Count -ne 1) { Write-Output "ABORT"; exit 3 }
+if ($mine.Count -ne 1) {
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($word)
+    Write-Output "ABORT"
+    exit 3
+}
 $word.Visible = $false; $word.DisplayAlerts = 0
+$doc = $null
 try {
     $doc = $word.Documents.Open($In, $false, $false, $false)
     foreach ($p in $doc.Paragraphs) {
@@ -15,6 +20,5 @@ try {
             if ($t -match 'step (one|two|three)') { Write-Output ("LIST|{0}|{1}" -f $ls, $t) }
         }
     }
-    $doc.Close(0)
 }
-finally { $word.Quit(0); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($word) }
+finally { if ($doc) { $doc.Close(0) }; $word.Quit(0); [void][Runtime.InteropServices.Marshal]::ReleaseComObject($word) }

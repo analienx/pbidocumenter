@@ -91,13 +91,20 @@ class Manifest:
         self.freshness_threshold_hours = freshness_threshold_hours
         self.record_count = record_count
         self.error_summary = error_summary
-        self._load()
+        has_explicit_metadata = any(
+            v is not None for v in (source, generated_at, last_success_at, last_attempt_at, status, error_summary)
+        )
+        if not has_explicit_metadata:
+            self._load()
 
     def _load(self: typing.Any) -> typing.Any:
         """Load manifest from disk."""
         if self.path.exists():
             try:
                 data = json.loads(self.path.read_text(encoding="utf-8"))
+                if not isinstance(data, dict):
+                    self.entries = {}
+                    return
                 self.source = data.get("source", self.source)
                 self.generated_at = _parse_datetime(data.get("generated_at"))
                 self.last_success_at = _parse_datetime(data.get("last_success_at"))
@@ -107,9 +114,11 @@ class Manifest:
                 self.freshness_threshold_hours = data.get("freshness_threshold_hours", self.freshness_threshold_hours)
                 self.record_count = data.get("record_count", self.record_count)
                 self.error_summary = data.get("error_summary", self.error_summary)
-                for key, entry_data in data.get("entries", {}).items():
-                    self.entries[key] = ManifestEntry.from_dict(entry_data)
-            except (json.JSONDecodeError, KeyError, ValueError):
+                raw_entries = data.get("entries", {})
+                if isinstance(raw_entries, dict):
+                    for key, entry_data in raw_entries.items():
+                        self.entries[key] = ManifestEntry.from_dict(entry_data)
+            except (json.JSONDecodeError, KeyError, ValueError, TypeError, AttributeError):
                 # Reset if corrupted
                 self.entries = {}
 
@@ -173,16 +182,17 @@ class Manifest:
 
     def is_fresh(self: typing.Any, key: str | None = None, max_age_hours: int = 24) -> typing.Any:
         """Check if entry exists and is fresh."""
+        now_utc = datetime.now(timezone.utc)
         if key is None and self.source:
             if self.status != ManifestStatus.SUCCESS or self.last_success_at is None:
                 return False
-            age = datetime.now(timezone.utc).replace(tzinfo=None) - self.last_success_at.replace(tzinfo=None)
+            age = now_utc - _as_utc(self.last_success_at)
             return age.total_seconds() < self.freshness_threshold_hours * 3600
         entry = self.entries.get(key) if key is not None else None
         if not entry or entry.status != ManifestStatus.COMPLETED:
             return False
 
-        age = datetime.now(timezone.utc).replace(tzinfo=None) - entry.updated_at.replace(tzinfo=None)
+        age = now_utc - _as_utc(entry.updated_at)
         return age.total_seconds() < (max_age_hours * 3600)
 
     def list_by_status(self: typing.Any, status: ManifestStatus) -> typing.Any:
@@ -194,6 +204,10 @@ class Manifest:
         self.entries = {}
         if self.path.exists():
             self.path.unlink()
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
 def _parse_datetime(value: str | None) -> typing.Any:

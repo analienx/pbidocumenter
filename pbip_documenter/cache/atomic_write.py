@@ -1,14 +1,17 @@
 """Atomic file write operations for cache."""
 
+from __future__ import annotations
+
 import contextlib
 import json
 import os
 import tempfile
 import typing
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-import pandas as pd
+if TYPE_CHECKING:
+    import pandas as pd
 
 
 def atomic_write_json(path: Path, data: dict[str, Any]) -> typing.Any:
@@ -26,6 +29,8 @@ def atomic_write_json(path: Path, data: dict[str, Any]) -> typing.Any:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, indent=2, default=str)
+            f.flush()
+            os.fsync(f.fileno())
         # Atomic rename
         os.replace(temp_path, path)
     except Exception:

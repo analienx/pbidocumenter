@@ -93,7 +93,5 @@ class PowerBIAuth:
         return self._token
 
     def get_token(self: typing.Any) -> typing.Any:
-        """Get valid token, acquiring if necessary."""
-        if self._token is None:
-            return self.acquire_token()
-        return self._token
+        """Get valid token via MSAL's expiry-aware cache, refreshing when expired."""
+        return self.acquire_token()

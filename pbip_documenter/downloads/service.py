@@ -1,15 +1,20 @@
 """Service for downloading files from SharePoint."""
 
 import json
+import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 import typing
 import webbrowser
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from pbip_documenter.downloads.config import DownloadConfig, DownloadTarget
+
+WINDOWS_DOWNLOADS_FOLDER_GUID = "{374DE290-123F-4565-9164-39C4925E467B}"
 
 
 class DownloadService:
@@ -32,10 +37,12 @@ class DownloadService:
         import winreg
 
         key_path = r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"
-        downloads_guid = "{<UUID_097>}"
-        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
-            raw, _ = winreg.QueryValueEx(key, downloads_guid)
-        return Path(winreg.ExpandEnvironmentStrings(raw))
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, key_path) as key:
+                raw, _ = winreg.QueryValueEx(key, WINDOWS_DOWNLOADS_FOLDER_GUID)
+            return Path(winreg.ExpandEnvironmentStrings(raw))
+        except FileNotFoundError:
+            return Path.home() / "Downloads"
 
     @staticmethod
     def _snapshot_files(folder: Path) -> typing.Any:
@@ -200,22 +207,40 @@ class DownloadService:
 
     @staticmethod
     def _open_download_in_browser(download_url: str) -> typing.Any:
-        """Open download URL in browser."""
+        """Open HTTPS download URL in browser."""
+        parsed = urlsplit(str(download_url or "").strip())
+        if parsed.scheme.lower() != "https" or not parsed.hostname:
+            raise ValueError("Refusing to open non-HTTPS download URL in browser")
         webbrowser.open(download_url, new=2)
 
-    def _cache_file(self: typing.Any, src: Path, cache_name: str) -> typing.Any:
-        """Copy downloaded file to cache directory."""
-        # preserve detected extension unless cache_name already has one
-        cache_root = self.cache_dir.resolve()
-        cache_path = (cache_root / cache_name).resolve()
+    def _resolve_cache_path(self: typing.Any, cache_name: str, default_suffix: str = "") -> Path:
+        cache_root: Path = Path(self.cache_dir).resolve()
+        candidate: Path = cache_root / cache_name
+        if candidate.is_symlink():
+            raise ValueError("Download cache target must not be a symlink")
+        cache_path: Path = candidate.resolve()
         if cache_path == cache_root or not cache_path.is_relative_to(cache_root):
             raise ValueError("Download cache name must stay within the configured cache directory")
-        if cache_path.suffix == "":
-            cache_path = cache_path.with_suffix(src.suffix)
+        if cache_path.suffix == "" and default_suffix:
+            cache_path = cache_path.with_suffix(default_suffix)
+            if cache_path.is_symlink() or not cache_path.resolve().is_relative_to(cache_root):
+                raise ValueError("Download cache name must stay within the configured cache directory")
+        return cache_path
+
+    def _cache_file(self: typing.Any, src: Path, cache_name: str) -> typing.Any:
+        """Copy downloaded file atomically into the cache directory."""
+        cache_path = self._resolve_cache_path(cache_name, default_suffix=src.suffix)
         if not cache_path.parent.is_dir():
             raise ValueError("Download cache target directory does not exist")
 
-        shutil.copy2(src, cache_path)
+        fd, tmp = tempfile.mkstemp(dir=cache_path.parent, prefix=".dl-", suffix=".tmp")
+        os.close(fd)
+        try:
+            shutil.copy2(src, tmp)
+            os.replace(tmp, cache_path)
+        except Exception:
+            Path(tmp).unlink(missing_ok=True)
+            raise
         return cache_path
 
     def download_target(self: typing.Any, target: DownloadTarget) -> typing.Any:
@@ -284,10 +309,8 @@ class DownloadService:
         return results
 
     def load_report_inventory_from_cache(self: typing.Any) -> typing.Any:
-        """Load report inventory JSON from cache."""
-        cache_path = self.cache_dir / self.config.report_inventory_cache_name
-        if cache_path.suffix == "":
-            cache_path = cache_path.with_suffix(".json")
+        """Load report inventory JSON from cache (confined to cache_dir)."""
+        cache_path = self._resolve_cache_path(self.config.report_inventory_cache_name, default_suffix=".json")
 
         payload = json.loads(cache_path.read_text(encoding="utf-8"))
         reports_raw = payload.get("reports", "[]")

@@ -14,7 +14,11 @@ $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object I
 $word = New-Object -ComObject Word.Application
 Start-Sleep -Milliseconds 800
 $mine = @(Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id } | ForEach-Object Id)
-if ($mine.Count -ne 1) { Write-Output "ABORT: Word did not start its own process (attached to a shared instance); not touching it."; exit 3 }
+if ($mine.Count -ne 1) {
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($word)
+    Write-Output "ABORT: Word did not start its own process (attached to a shared instance); not touching it."
+    exit 3
+}
 $word.Visible = $false
 $word.DisplayAlerts = 0
 $doc = $null

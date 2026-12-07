@@ -2,6 +2,7 @@
 
 import logging
 import typing
+from urllib.parse import urlsplit
 
 from azure.identity import DefaultAzureCredential
 from azure.keyvault.secrets import SecretClient
@@ -19,10 +20,13 @@ class JiraAuth:
         email: str,
         base_url: str,
     ) -> None:
+        parsed = urlsplit(str(base_url or "").strip())
+        if parsed.scheme.lower() != "https" or not parsed.hostname:
+            raise ValueError("Jira base_url must be a valid https:// URL")
         self.key_vault_url = key_vault_url
         self.secret_name = secret_name
         self.email = email
-        self.base_url = base_url.rstrip("/")
+        self.base_url = base_url.strip().rstrip("/")
         self._token: str | None = None
         self._kv_client: SecretClient | None = None
 

@@ -5,7 +5,11 @@ $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object I
 $word = New-Object -ComObject Word.Application
 Start-Sleep -Milliseconds 800
 $mine = @(Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id } | ForEach-Object Id)
-if ($mine.Count -ne 1) { Write-Output "ABORT: not a separate Word process"; exit 3 }
+if ($mine.Count -ne 1) {
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($word)
+    Write-Output "ABORT: not a separate Word process"
+    exit 3
+}
 $word.Visible = $false; $word.DisplayAlerts = 0
 $doc = $null
 try {
@@ -26,7 +30,7 @@ try {
         if ($e.k -eq 'h') {
             $hit = $null
             foreach ($p in $doc.Paragraphs) {
-                if ($p.Style.NameLocal -like 'Heading*' -and (($p.Range.Text -replace "[\r\a]", "").Trim()) -eq $e.o) { $hit = $p; break }
+                if ($p.OutlineLevel -lt 10 -and (($p.Range.Text -replace "[\r\a]", "").Trim()) -eq $e.o) { $hit = $p; break }
             }
             if ($null -eq $hit) { throw "heading not found: $($e.o)" }
             $r = $hit.Range; [void]$r.MoveEnd(1, -1); $r.Text = $e.n

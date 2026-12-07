@@ -9,7 +9,11 @@ $before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object I
 $word = New-Object -ComObject Word.Application
 Start-Sleep -Milliseconds 800
 $mine = @(Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id } | ForEach-Object Id)
-if ($mine.Count -ne 1) { Write-Output "ABORT: Word did not start its own process; not touching shared Word."; exit 3 }
+if ($mine.Count -ne 1) {
+    [void][Runtime.InteropServices.Marshal]::ReleaseComObject($word)
+    Write-Output "ABORT: Word did not start its own process; not touching shared Word."
+    exit 3
+}
 $word.Visible = $false
 $word.DisplayAlerts = 0
 $doc = $null
@@ -25,7 +29,7 @@ function Set-Text($p, $text, $keep) {
 }
 function Add-After($p) {
     $p.Range.InsertParagraphAfter()
-    $n = $p.Next(1); $n.Style = 'Normal'   # the new paragraph would otherwise take the following heading's style
+    $n = $p.Next(1); $n.Style = -1   # wdStyleNormal (-1): locale-independent; avoids taking the following heading's style
     return $n
 }
 function Add-Link($d, $p, $word, $href) {
@@ -121,7 +125,7 @@ try {
     $entries = Get-Content $Spec -Raw | ConvertFrom-Json
     $heads = @{}
     foreach ($p in $doc.Paragraphs) {
-        if ($p.Style.NameLocal -like 'Heading*') {
+        if ($p.OutlineLevel -lt 10) {
             $t = ($p.Range.Text -replace "[\r\a]", "").Trim()
             if (-not $heads.ContainsKey($t)) { $heads[$t] = $p.Range.Start }
         }
@@ -152,7 +156,7 @@ try {
             $h = $doc.Range($w.S, $w.S).Paragraphs.Item(1)
             $first = $h.Next(1)
             $extra = @(); $n = $first.Next(1)
-            while ($null -ne $n -and $n.Style.NameLocal -notlike 'Heading*' -and $n.Range.Tables.Count -eq 0 -and $n.Range.Text.StartsWith('[')) { $extra += $n; $n = $n.Next(1) }
+            while ($null -ne $n -and $n.OutlineLevel -ge 10 -and $n.Range.Tables.Count -eq 0 -and $n.Range.Text.StartsWith('[')) { $extra += $n; $n = $n.Next(1) }
             foreach ($x in $extra) { [void]$x.Range.Delete() }
             Fill-Para $doc $first $e.variant $token
         }

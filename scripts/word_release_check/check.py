@@ -18,7 +18,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 SCR = Path(__file__).resolve().parent  # the PowerShell helpers live beside this file
-W = Path(tempfile.mkdtemp(prefix="pbip-word-check-"))
 sys.path.insert(0, str(REPO))
 from docx import Document  # noqa: E402
 from docx.oxml.ns import qn  # noqa: E402
@@ -99,7 +98,7 @@ def signature(doc: Document, key: str, place_index: int = 0) -> dict:
         "bullets": sum(1 for p in real if p.find(qn("w:pPr") + "/" + qn("w:numPr")) is not None
                        or styles.get(_style_id(p), "")
                        .startswith(("List Bullet", "List Number"))),
-        "tables": sum(1 for i in items for _ in i.iter(qn("w:tbl"))) + sum(1 for i in items if i.tag == qn("w:tbl")),
+        "tables": sum(1 for i in items for _ in i.iter(qn("w:tbl"))),
     }
 
 
@@ -118,7 +117,7 @@ def places_of(key: str) -> int:
 
 
 def main() -> None:
-    shutil.rmtree(W, ignore_errors=True)
+    W = Path(tempfile.mkdtemp(prefix="pbip-word-check-"))
     src = W / "src" / "Contoso"
     shutil.copytree(REPO / "examples" / "contoso-retail", src)
     v10_dir = W / "v10"
@@ -198,10 +197,10 @@ def main() -> None:
     check("Revision: 1.1" in flat, "page header revision is 1.1")
 
     print("\n== 4. deterministic: identical inputs, two runs")
-    za, zb = zipfile.ZipFile(v11_a), zipfile.ZipFile(v11_b)
-    names = sorted(set(za.namelist()) | set(zb.namelist()))
-    differing = [n for n in names if (n not in za.namelist() or n not in zb.namelist() or za.read(n) != zb.read(n))
-                 and not n.startswith("customXml/item")]
+    with zipfile.ZipFile(v11_a) as za, zipfile.ZipFile(v11_b) as zb:
+        names = sorted(set(za.namelist()) | set(zb.namelist()))
+        differing = [n for n in names if (n not in za.namelist() or n not in zb.namelist() or za.read(n) != zb.read(n))
+                     and not n.startswith("customXml/item")]
     check(not differing, f"every package part byte-identical outside the metadata id ({differing[:5]})")
     from pbip_documenter.continuity import package
     ma, _ = package.read_meta(v11_a)
