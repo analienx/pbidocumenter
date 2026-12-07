@@ -15,7 +15,13 @@ from docx.text.paragraph import Paragraph
 from pbip_documenter.cli_validation import source_fingerprint
 from pbip_documenter.continuity import package
 from pbip_documenter.continuity.fields import HISTORY_SCOPE, Place, history_rows, locate, regions
-from pbip_documenter.continuity.plan import Previous, choose_head, compute_groups, open_in_word
+from pbip_documenter.continuity.plan import (
+    GROUPS_VERSION,
+    Previous,
+    choose_head,
+    compute_groups,
+    open_in_word,
+)
 from pbip_documenter.tests.helpers import add_table, managed_docx, mini_project
 from pbip_documenter.tests.test_continuity import PNG, PURPOSE, SCOPE, _retitle, edit, field, gen, only
 
@@ -246,5 +252,20 @@ def test_text_in_the_same_run_as_a_comment_marker_survives(tmp_path: Path) -> No
     clones, skipped = transfer([item], src, dst, "1.0")
     assert skipped == 0
     assert "".join(t.text or "" for c in clones for t in c.iter(qn("w:t"))) == "keep this"
-    assert not any(c.iter(qn("w:commentReference")) for c in clones) or True
     assert next(clones[0].iter(qn("w:commentReference")), None) is None
+
+
+def test_a_change_is_still_reported_when_the_previous_fingerprint_rule_is_older(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Upgrading one fingerprint rule must not switch off the page, table and role comparisons."""
+    out = tmp_path / "out"
+    _, first = gen(capsys, project, out)
+    v10 = Path(first["outputs"][0])
+    edit(v10, v10, {SCOPE: ["Owner scope."]})
+    add_table(project, "Budget")
+    # The document was written under the rule in force now; this run believes a newer one applies.
+    monkeypatch.setattr("pbip_documenter.continuity.plan.GROUPS_VERSION", GROUPS_VERSION + 1)
+    _, second = gen(capsys, project, out)
+    (item,) = [r for r in only(second)["review_items"] if r["field"] == "scope"]
+    assert "tables changed" in item["reason"]

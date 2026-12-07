@@ -129,16 +129,21 @@ def content_text(items: list[Any]) -> str:
     return "\n".join(line for line in lines if line and not line.startswith(MARKER))
 
 
-_STRUCTURE = tuple(qn(t) for t in ("w:drawing", "w:pict", "w:object", "w:hyperlink", "w:tbl"))
+_MEDIA = tuple(qn(t) for t in ("w:drawing", "w:pict", "w:object", "w:tbl"))
+_LINK = qn("w:hyperlink")
 
 
-def has_structure(items: list[Any]) -> bool:
-    """True when an area holds more than text: a picture, link, table or embedded object.
+def shape_of(items: list[Any]) -> str:
+    """How much of an area is not text: pictures, tables and objects, then links.
 
-    The generator writes only paragraphs of text into owner areas, so anything structural was put there by the
-    owner and must be carried even when the suggested text beside it was left exactly as generated.
+    The generator writes plain paragraphs into owner areas, and a link into a few of them when Power BI or Jira
+    data is available. So a picture is always the owner's, and a link is theirs when there is one more than the
+    generator wrote. Comparing this with what was written keeps a pasted screenshot from being dropped as if the
+    area still held nothing but the untouched suggestion.
     """
-    return any(next(item.iter(*_STRUCTURE), None) is not None for item in items)
+    media = sum(1 for item in items for _ in item.iter(*_MEDIA))
+    links = sum(1 for item in items for _ in item.iter(_LINK))
+    return f"{media}:{links}"
 
 
 def has_marker(items: list[Any]) -> bool:

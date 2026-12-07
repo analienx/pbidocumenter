@@ -31,20 +31,21 @@ from pbip_documenter.continuity.fields import (
     block_extent,
     content_text,
     has_marker,
-    has_structure,
     has_tracked_changes,
     history_rows,
     locate,
     owner_sections,
     regions,
     section_hashes,
+    shape_of,
 )
 from pbip_documenter.continuity.transfer import notice, transfer
 
 _VERSION = re.compile(r"(\d+)\.(\d+)")
 _MAX_FILES, _MAX_BYTES = 200, 100 * 1024 * 1024
 _NO_ID = {"", "—", "(not found)"}
-GROUPS_VERSION = 2  # the rule below; groups written by another rule are not compared, to avoid false reviews
+GROUPS_VERSION = 2  # the rule below
+_REVISED_GROUPS = ("data_sources",)  # what changed in GROUPS_VERSION 2: older values of these cannot be compared
 _CONNECTOR = re.compile(r"\b([A-Z][A-Za-z0-9]*\.[A-Z][A-Za-z0-9]*)\s*\(\s*(\"[^\"\n]*\")?")
 _TRANSFORMS = {"Table", "List", "Text", "Number", "Date", "DateTime", "DateTimeZone", "Duration", "Record", "Value",
                "Binary", "Json", "Csv", "Splitter", "Combiner", "Replacer", "Comparer", "Logical", "Time",
@@ -241,6 +242,17 @@ class Inherit:
     not_located: list[str] = field(default_factory=list)
 
 
+def _as_written(now: str, stored: Any) -> bool:
+    """True when an area holds no more than the generator put there.
+
+    A document written before shapes were recorded only promises that nobody pasted a picture or a table:
+    its links cannot be told apart from the generated ones, so they are left out of the comparison.
+    """
+    if isinstance(stored, str) and ":" in stored:
+        return now == stored
+    return now.startswith("0:")
+
+
 def _label(f: Field) -> str:
     place = f.places[0]
     return place.label or place.scope
@@ -252,7 +264,8 @@ def inherit_from(prev: Previous, now: dict[str, str], extra_defaults: dict[str, 
     stored = (meta or {}).get("fields", {})
     old_groups = (meta or {}).get("groups", {})
     if meta is not None and meta.get("groups_version") != GROUPS_VERSION:
-        old_groups = {}  # written by a different fingerprint rule: comparing it would flag every field at once
+        # Only the rules that changed are dropped: every other group still reports a real change.
+        old_groups = {g: v for g, v in old_groups.items() if g not in _REVISED_GROUPS}
     decisions: dict[str, Decision] = {}
     blocked: list[str] = []
     missing: list[str] = []
@@ -275,15 +288,15 @@ def inherit_from(prev: Previous, now: dict[str, str], extra_defaults: dict[str, 
             if has_tracked_changes(target.items):
                 blocked.append(_label(f))
             record = stored.get(f.key)
-            # A picture or link pasted beside the untouched suggestion is owner content: only plain generated
-            # text counts as untouched, or the owner's screenshot would be dropped on the next release.
-            plain = not has_structure(target.items)
+            # A picture pasted beside the untouched suggestion is owner content, so the text alone cannot
+            # decide: an area that gained anything since it was written belongs to the owner.
+            shape = shape_of(target.items)
             if meta is not None and isinstance(record, dict):
-                untouched = (plain and record.get("origin") == "default"
+                untouched = (_as_written(shape, record.get("shape")) and record.get("origin") == "default"
                              and package.sha256_text(text) == record.get("written"))
             else:
                 patterns = f.defaults + extra_defaults.get(f.key, ())
-                untouched = plain and any(re.fullmatch(rx, text) for rx in patterns)
+                untouched = _as_written(shape, None) and any(re.fullmatch(rx, text) for rx in patterns)
             if not untouched:
                 humans.append((place, target))
         if not humans:
@@ -566,7 +579,8 @@ class Context:
             target = locate(found, first) if first else None
             if target is not None:
                 self.records[f.key] = {"origin": "human" if f.key in carried else "default",
-                                       "written": package.sha256_text(content_text(target.items))}
+                                       "written": package.sha256_text(content_text(target.items)),
+                                       "shape": shape_of(target.items)}
         self.sections = section_hashes(regions(doc))
         if self.inherit is not None:  # owner sections are never "generated": they keep being carried
             for extra in self.inherit.extras:
