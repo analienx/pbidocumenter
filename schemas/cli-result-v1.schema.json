@@ -141,6 +141,11 @@
             "current"
           ]
         },
+        "owner_sections_carried": {
+          "description": "Headings the owner added after an owner area or at the end, carried forward.",
+          "minimum": 0,
+          "type": "integer"
+        },
         "unrecognised_sections": {
           "minimum": 0,
           "type": "integer"

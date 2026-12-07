@@ -199,12 +199,18 @@ class Target:
             anchor = clone
 
 
-def _block_extent(found: list[Region], index: int) -> list[Any]:
+def _extent_end(found: list[Region], index: int) -> int:
+    """Index after the last region that belongs to ``found[index]``: its deeper subsections."""
+    end = index + 1
+    while end < len(found) and found[end].level > found[index].level:
+        end += 1
+    return end
+
+
+def block_extent(found: list[Region], index: int) -> list[Any]:
     """Heading's own items plus owner-added deeper subsections, up to the next equal-or-higher heading."""
     items = list(found[index].items)
-    for follower in found[index + 1:]:
-        if follower.level <= found[index].level:
-            break
+    for follower in found[index + 1:_extent_end(found, index)]:
         items.append(follower.heading)
         items.extend(follower.items)
     while items and _is_inert(items[-1]):
@@ -227,7 +233,7 @@ def locate(found: list[Region], place: Place) -> Target | None:
     for index, region in enumerate(found):
         if region.text != place.scope:
             continue
-        items = _block_extent(found, index)
+        items = block_extent(found, index)
         if place.kind == "block":
             return Target(region.heading, None, items)
         cell = _find_row(items, place.label)
@@ -236,11 +242,54 @@ def locate(found: list[Region], place: Place) -> Target | None:
     return None
 
 
+@dataclass
+class Extra:
+    """Sections the owner added between two generated ones, carried back to the same position."""
+
+    names: list[str]
+    items: list[Any]  # headings and content, in document order
+    before: str | None  # the next generated heading: where the section goes back to
+    after: str | None  # the generated heading it followed: the fallback position
+
+
+def owner_sections(found: list[Region], known: set[str]) -> tuple[list[Extra], list[str]]:
+    """Headings the generator never wrote and no owner area contains.
+
+    A group is carried only where its position is unambiguous: it follows an owner area, or comes after the
+    last generated section. A heading inserted in the middle of generated content cannot be separated from the
+    generated text below it, so it is reported instead of moved.
+    """
+    owned = {p.scope for f in FIELDS for p in f.places}
+    covered: set[int] = set()
+    for index, region in enumerate(found):
+        if region.text in owned:
+            covered.update(range(index, _extent_end(found, index)))
+    foreign = [i for i, r in enumerate(found) if r.text not in known and i not in covered]
+    carried: list[Extra] = []
+    left: list[str] = []
+    seen = 0
+    while seen < len(foreign):
+        start = end = foreign[seen]
+        while seen < len(foreign) and foreign[seen] == end:
+            end += 1
+            seen += 1
+        group = found[start:end]
+        names = [r.text for r in group]
+        after = next((found[k].text for k in range(start - 1, -1, -1) if found[k].text in known), None)
+        before = next((found[k].text for k in range(end, len(found)) if found[k].text in known), None)
+        if after is not None and (after in owned or before is None):
+            items = [element for r in group for element in (r.heading, *r.items)]
+            carried.append(Extra(names, items, before, after))
+        else:
+            left.extend(names)
+    return carried, left
+
+
 def history_rows(found: list[Region]) -> list[list[str]]:
     """Rows of the revision-history table that carry any text."""
     for index, region in enumerate(found):
         if region.text == HISTORY_SCOPE:
-            for item in _block_extent(found, index):
+            for item in block_extent(found, index):
                 if item.tag == W_TBL:
                     rows = [[norm(text_of(c)) for c in r.findall(W_TC)] for r in item.findall(W_TR)][1:]
                     return [(r + [""] * 4)[:4] for r in rows if any(r)]

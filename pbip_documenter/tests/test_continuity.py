@@ -534,3 +534,64 @@ def test_unexpected_failures_say_what_failed(
     code, result = gen(capsys, project, tmp_path / "out")
     assert code == 5 and result["diagnostics"][0]["code"] == "UNEXPECTED_ERROR"
     assert "KeyError" in result["diagnostics"][0]["message"] and "lineage" in result["diagnostics"][0]["message"]
+
+
+def _insert_after(doc: Any, anchor: Any, *paragraphs: tuple[str, str | None]) -> None:
+    for text, style in paragraphs:
+        element = doc.add_paragraph(text, style=style)._p
+        anchor.addnext(element)
+        anchor = element
+
+
+def test_sections_added_by_the_owner_come_back_where_they_were(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    _, first = gen(capsys, project, out)
+    v10 = Path(first["outputs"][0])
+    doc = Document(str(v10))
+    anchor = locate(regions(doc), Place("block", "1.5 Assumptions, dependencies and limitations")).items[-1]  # type: ignore[union-attr]
+    _insert_after(doc, anchor, ("1.6 Risks", "Heading 2"), ("Vendor lock-in is accepted.", None))
+    doc.add_heading("Appendix A", level=1)
+    doc.add_paragraph("Decision log.")
+    doc.save(str(v10))
+
+    _, second = gen(capsys, project, out, "--force")
+    report = only(second)
+    assert report["owner_sections_carried"] == 2 and report["unrecognised_sections"] == 0
+
+    def layout(path: str) -> list[tuple[str, str]]:
+        return [(p.style.name if p.style else "", p.text) for p in Document(path).paragraphs if p.text.strip()]
+
+    lines = layout(second["outputs"][0])
+    texts = [t for _, t in lines]
+    risks = texts.index("1.6 Risks")
+    assert texts.index("Vendor lock-in is accepted.") == risks + 1
+    assert any("1.5 Assumptions" in t for t in texts[:risks]) and "Solution and operations" in " ".join(texts[risks + 2:risks + 4])
+    assert texts[-2:] == ["Appendix A", "Decision log."]
+
+    _, third = gen(capsys, project, out, "--force")  # carried again, never duplicated, never "edited generated"
+    again = only(third)
+    assert again["owner_sections_carried"] == 2 and again["edited_generated_sections"] == 0
+    assert [t for _, t in layout(third["outputs"][0])].count("1.6 Risks") == 1
+
+
+def test_a_heading_inserted_inside_generated_content_is_reported_not_moved(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    _, first = gen(capsys, project, out)
+    v10 = Path(first["outputs"][0])
+    doc = Document(str(v10))
+    meta, _ = package.read_meta(v10)
+    assert meta is not None
+    found = regions(doc)
+    generated = next(r for i, r in enumerate(found[:-1]) if r.text in meta["sections"] and found[i + 1].text in meta["sections"])
+    _insert_after(doc, generated.heading, ("Stray note", "Heading 3"), ("Typed into the middle of generated text.", None))
+    doc.save(str(v10))
+    _, second = gen(capsys, project, out, "--force")
+    assert only(second)["unrecognised_sections"] == 1 and only(second)["owner_sections_carried"] == 0
+    lines = [(p.style.name if p.style else "", p.text) for p in Document(second["outputs"][0]).paragraphs]
+    assert not any(style.startswith("Heading") and text == "Stray note" for style, text in lines)  # not carried
+    assert "Typed into the middle of generated text." not in [text for _, text in lines]
+    assert any("Stray note" in text and "not carried" in text for _, text in lines)  # but named in the summary

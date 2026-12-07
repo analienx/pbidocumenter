@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from docx.oxml.ns import qn
+
 from pbip_documenter.cli_artifacts import file_sha256
 from pbip_documenter.config import VERSION
 from pbip_documenter.continuity import package
@@ -22,13 +24,16 @@ from pbip_documenter.continuity.fields import (
     EXCLUDED_SECTIONS,
     FIELDS,
     MARKER,
+    Extra,
     Field,
     Place,
+    block_extent,
     content_text,
     has_marker,
     has_tracked_changes,
     history_rows,
     locate,
+    owner_sections,
     regions,
     section_hashes,
 )
@@ -218,6 +223,7 @@ class Inherit:
     history: list[list[str]]
     modified: list[str]
     unrecognised: list[str]
+    extras: list[Extra] = field(default_factory=list)
     not_carried: int = 0
     not_located: list[str] = field(default_factory=list)
 
@@ -284,17 +290,21 @@ def inherit_from(prev: Previous, now: dict[str, str], extra_defaults: dict[str, 
         if len({content_text(t.items) for t in humans}) > 1:
             decision.reasons.append("differs between Document control and Support contacts")
         decisions[f.key] = decision
+    extras: list[Extra] = []
+    unrecognised: list[str] = []
+    if meta is not None:
+        known = set(meta.get("sections", {})) | {p.scope for f in FIELDS for p in f.places} | EXCLUDED_SECTIONS
+        extras, unrecognised = owner_sections(found, known)
+        blocked.extend(e.names[0] for e in extras if has_tracked_changes(e.items))
     if blocked:
         raise ContinuityError("PREDECESSOR_TRACKED_CHANGES",
                               "Accept or reject tracked changes in: " + ", ".join(sorted(set(blocked))),
                               prev.path.name)
     modified: list[str] = []
-    unrecognised: list[str] = []
     if meta is not None:
         current, recorded = section_hashes(found), meta.get("sections", {})
         modified = [h for h, digest in recorded.items() if h in current and current[h] != digest]
-        unrecognised = [h for h in current if h not in recorded and h not in EXCLUDED_SECTIONS]
-    inherit = Inherit(prev.doc, prev.version, decisions, history_rows(found), modified, unrecognised)
+    inherit = Inherit(prev.doc, prev.version, decisions, history_rows(found), modified, unrecognised, extras)
     inherit.not_located = missing
     return inherit
 
@@ -355,6 +365,7 @@ class Plan:
             out["review_items"] = [{"field": d.key, "reason": d.reasons[0]} for d in decisions if d.reasons]
             out["edited_generated_sections"] = len(self.inherit.modified)
             out["unrecognised_sections"] = len(self.inherit.unrecognised)
+            out["owner_sections_carried"] = sum(len(e.names) for e in self.inherit.extras)
         return out
 
 
@@ -440,6 +451,29 @@ def check_replaceable(path: Path, *, no_overwrite: bool) -> ContinuityError | No
                            str(path))
 
 
+def _place_extra(doc: Any, extra: Extra, clones: list[Any]) -> None:
+    """Put an owner-added section back just before the generated heading it preceded (else after its predecessor)."""
+    found = regions(doc)
+    body = doc.element.body
+    anchor: Any = None
+    by_text = {r.text: i for i, r in reversed(list(enumerate(found)))}  # the first heading of each text wins
+    if extra.before in by_text and by_text[extra.before] > 0:
+        previous = found[by_text[extra.before] - 1]
+        anchor = previous.items[-1] if previous.items else previous.heading
+    elif extra.after in by_text:
+        index = by_text[extra.after]
+        block = block_extent(found, index)
+        anchor = block[-1] if block else found[index].heading
+    if anchor is None:
+        tail = body.find(qn("w:sectPr"))
+        for clone in clones:
+            body.append(clone) if tail is None else tail.addprevious(clone)
+        return
+    for clone in clones:
+        anchor.addnext(clone)
+        anchor = clone
+
+
 class Context:
     """What build_doc needs: the document version, inherited content, and what it ends up writing."""
 
@@ -483,6 +517,11 @@ class Context:
                         clones.insert(0, notice(decision.marker, color="C00000"))
                     target.replace(clones)
                     carried.add(f.key)
+        if self.inherit is not None:
+            for extra in self.inherit.extras:
+                clones, skipped = transfer(extra.items, self.inherit.source, doc, self.inherit.source_version)
+                self.inherit.not_carried += skipped
+                _place_extra(doc, extra, clones)
         found = regions(doc)
         for f in FIELDS:
             first = next((p for p in f.places if not p.legacy), None)
@@ -491,6 +530,10 @@ class Context:
                 self.records[f.key] = {"origin": "human" if f.key in carried else "default",
                                        "written": package.sha256_text(content_text(target.items))}
         self.sections = section_hashes(regions(doc))
+        if self.inherit is not None:  # owner sections are never "generated": they keep being carried
+            for extra in self.inherit.extras:
+                for name in extra.names:
+                    self.sections.pop(name, None)
         if self.inherit is not None and self._anchor is not None:
             self._summary(doc)
 
@@ -512,8 +555,12 @@ class Context:
         if inherit.modified:
             bullet_item(doc, "Edited outside the owner fields in the previous version (not carried, see that "
                              "document): " + ", ".join(inherit.modified[:10]))
+        if inherit.extras:
+            bullet_item(doc, "Sections added by the owner (carried forward): "
+                             + ", ".join(n for e in inherit.extras for n in e.names[:10]))
         if inherit.unrecognised:
-            bullet_item(doc, "Sections added in the previous version (not carried): "
+            bullet_item(doc, "Sections added in the previous version (not carried; they sit inside generated "
+                             "content): "
                              + ", ".join(inherit.unrecognised[:10]))
         if inherit.not_located:
             bullet_item(doc, "Not found in the previous document: " + ", ".join(inherit.not_located[:10]))
