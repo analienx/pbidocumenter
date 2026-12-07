@@ -120,7 +120,7 @@ def test_owner_content_survives_many_releases_and_renamed_copies(
     rows = [[c.text for c in r.cells] for r in Document(str(latest)).tables[-1].rows][1:]
     assert [r[0] for r in rows if r[0]] == ["1.0", "1.1", "1.2", "1.3", "1.4"]
     assert only(again)["review_items"] == [{
-        "field": "scope", "reason": "review requested in the previous version is still open"
+        "field": "scope", "label": "Business scope", "reason": "review requested in the previous version is still open"
     }]
 
 
@@ -651,3 +651,31 @@ def test_two_places_edited_differently_keep_the_first_and_show_the_other_in_the_
     v12 = Path(third["outputs"][0])
     assert field(v12, doc_owner) == field(v12, support_owner) == "Owner C"
     assert not any("edited differently" in i["reason"] for i in only(third)["review_items"])
+
+
+def test_text_output_lists_what_needs_review_and_what_to_do(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    _, first = gen(capsys, project, out)
+    v10 = Path(first["outputs"][0])
+    edit(v10, v10, {PURPOSE: ["Owner purpose."], SCOPE: ["Owner scope."]})
+    add_table(project, "Budget")
+    assert bootstrap.main(["generate", str(project), "--output-dir", str(out)]) == 0
+    text = capsys.readouterr().out
+    assert "version 1.0 -> 1.1" in text and "Carried forward : 2 owner area(s)" in text
+    assert "To review (1):" in text and "- Business scope: tables changed since version 1.0" in text
+    assert "delete the line once confirmed" in text
+    text.encode("ascii")  # safe on any Windows console code page
+
+
+def test_text_output_for_a_recovered_document_says_so(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    old = tmp_path / "out" / "Sales" / "Sales_DesignSpecification_default.docx"
+    old.parent.mkdir(parents=True)
+    shutil.copy(LEGACY, old)
+    edit(old, old, {PURPOSE: ["Owner purpose written in Word."]})
+    assert bootstrap.main(["generate", str(project), "--output-dir", str(tmp_path / "out")]) == 0
+    text = capsys.readouterr().out
+    assert "Recovered from a document without continuity data" in text and "- 1.1 Purpose:" in text

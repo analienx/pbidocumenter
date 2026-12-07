@@ -88,6 +88,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "edited_section_names": {
+          "description": "Generated section headings edited in the previous document (never owner text).",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "identity_match": {
           "enum": [
             "report",
@@ -98,8 +105,20 @@
         "legacy_import": {
           "type": "boolean"
         },
+        "not_located_fields": {
+          "description": "Owner areas not found in the previous document.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "output_version": {
           "type": "string"
+        },
+        "owner_sections_carried": {
+          "description": "Headings the owner added after an owner area or at the end, carried forward.",
+          "minimum": 0,
+          "type": "integer"
         },
         "previous_document": {
           "type": [
@@ -122,6 +141,9 @@
               "field": {
                 "type": "string"
               },
+              "label": {
+                "type": "string"
+              },
               "reason": {
                 "type": "string"
               }
@@ -140,11 +162,6 @@
             "continue",
             "current"
           ]
-        },
-        "owner_sections_carried": {
-          "description": "Headings the owner added after an owner area or at the end, carried forward.",
-          "minimum": 0,
-          "type": "integer"
         },
         "unrecognised_sections": {
           "minimum": 0,

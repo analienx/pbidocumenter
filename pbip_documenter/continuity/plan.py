@@ -370,8 +370,12 @@ class Plan:
                 "not_carried": self.inherit.not_carried,
                 "not_located": len(self.inherit.not_located),
             }
-            out["review_items"] = [{"field": d.key, "reason": d.reasons[0]} for d in decisions if d.reasons]
+            labels = {f.key: _label(f) for f in FIELDS}
+            out["review_items"] = [{"field": d.key, "label": labels[d.key], "reason": "; ".join(d.reasons)}
+                                   for d in decisions if d.reasons]
             out["edited_generated_sections"] = len(self.inherit.modified)
+            out["edited_section_names"] = self.inherit.modified[:20]  # generated headings, never owner text
+            out["not_located_fields"] = list(self.inherit.not_located)
             out["unrecognised_sections"] = len(self.inherit.unrecognised)
             out["owner_sections_carried"] = sum(len(e.names) for e in self.inherit.extras)
         return out

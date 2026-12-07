@@ -105,6 +105,39 @@ def _discover(raw: str | None) -> tuple[list[PbipProject], list[dict[str, str]]]
     return valid, []
 
 
+def _print_continuity(item: dict[str, Any]) -> None:
+    """What moved, what needs the owner, and what was left behind: plain ASCII so any console shows it."""
+    counts = item["contributions"]
+    print(f"  {item['project']}: version {item['previous_version']} -> {item['output_version']}")
+    if item.get("legacy_import"):
+        print("    Recovered from a document without continuity data; every carried item is marked for review.")
+    carried = f"{counts['carried']} owner area(s)"
+    if item.get("owner_sections_carried"):
+        carried += f" and {item['owner_sections_carried']} owner-added section(s)"
+    print(f"    Carried forward : {carried}")
+    review = item.get("review_items", [])
+    if review:
+        print(f"    To review ({len(review)}):")
+        for entry in review[:12]:
+            print(f"      - {entry.get('label', entry['field'])}: {entry['reason']}")
+        if len(review) > 12:
+            print(f"      ... and {len(review) - 12} more (see the summary at the top of the document)")
+        print("    Next: open the new document in Word, check each red [REVIEW: ...] line, "
+              "then delete the line once confirmed.")
+    left = []
+    if counts.get("not_carried"):
+        left.append(f"{counts['not_carried']} item(s) with unsupported content")
+    if item.get("unrecognised_sections"):
+        left.append(f"{item['unrecognised_sections']} section(s) typed inside generated content")
+    if item.get("not_located_fields"):
+        left.append("not found in the previous document: " + ", ".join(item["not_located_fields"][:6]))
+    if left:
+        print("    Not carried     : " + "; ".join(left))
+    if item.get("edited_section_names"):
+        print("    Edited generated sections (regenerated from source; see the previous document): "
+              + ", ".join(item["edited_section_names"][:6]))
+
+
 def _format(payload: dict[str, Any], *, json_output: bool) -> None:
     if json_output:
         print(json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":")))
@@ -131,9 +164,7 @@ def _format(payload: dict[str, Any], *, json_output: bool) -> None:
         if item["status"] == "current":
             print(f"  {item['project']}: documentation is already current (version {item['output_version']})")
         elif counts:
-            print(f"  {item['project']}: version {item['previous_version']} -> {item['output_version']}; "
-                  f"{counts['carried']} carried, {counts['needs_review']} to review, "
-                  f"{counts['not_carried']} not carried")
+            _print_continuity(item)
     if payload.get("dry_run"):
         for path in payload.get("planned_outputs", []):
             print(f"  Planned (no files written): {path}")
