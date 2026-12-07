@@ -4,6 +4,7 @@ import re
 import typing
 from collections import Counter as _Ctr
 
+from pbip_documenter.analysis.registries import _DECO_VTS, _VD
 from pbip_documenter.config import C
 
 
@@ -71,7 +72,7 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
                 C.MARIGOLD,
                 "Warnings",
             )
-        if (r.get("security_filtering") or "").lower() not in ("", "oneDirection", "bothDirections"):
+        if (r.get("security_filtering") or "").lower() not in ("", "onedirection", "bothdirections"):
             _o(
                 "Non-default relationship security filtering",
                 f"{r.get('from_table', '?')} → {r.get('to_table', '?')} uses {r.get('security_filtering')}. Confirm this is intentional.",
@@ -102,8 +103,6 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
         for c in t.get("columns", []):
             cname = c.get("name", "")
             cl = cname.lower()
-            if "sumbission" in cl or "submisson" in cl:
-                _o("Column naming typo", f"'{cname}' in {tname} — likely 'Submission'.", C.RUBINE, "Risks")
             if (
                 not c.get("is_hidden")
                 and re.search(r"(^|[_\s])(id|key)$|(_id$|_key$|key$)", cl)
@@ -318,20 +317,6 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
             "Info",
         )
 
-    for t in tables:
-        if t.get("data_category") == "Time":
-            dr = [r for r in rels if r.get("to_table") == t.get("name")]
-            if dr:
-                jc = dr[0].get("from_field", "")
-                for p in t.get("partitions", []):
-                    if "Submission" in (p.get("m_expression", "") or "") and jc and "Posting" in jc:
-                        _o(
-                            "Date range vs relationship mismatch",
-                            f"Calendar from Submission Date but relationship uses {jc}.",
-                            C.RUBINE,
-                            "Risks",
-                        )
-
     # ------------------------------------------------------------------
     # RLS checks
     # ------------------------------------------------------------------
@@ -395,7 +380,8 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
     visual_type_counter: _Ctr[str] = _Ctr()
     custom_visuals: list[typing.Any] = []
     generic_page_names: list[typing.Any] = []
-    core_visual_types: set[typing.Any] = {
+    # Every type the visual registry knows is built in; the names below are older or alternative spellings.
+    core_visual_types: set[typing.Any] = set(_VD) | _DECO_VTS | {
         "barChart",
         "clusteredBarChart",
         "stackedBarChart",
@@ -671,7 +657,8 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
 
     bookmarks = rpt.get("bookmarks", [])
     if bookmarks:
-        group_count = sum(1 for bm in bookmarks if bm.get("is_group"))
+        # A bookmark group is only named by the children that belong to it.
+        group_count = len({bm.get("parent_group_id") for bm in bookmarks if bm.get("parent_group_id")})
         _o(
             "Bookmark navigation configured",
             f"{len(bookmarks)} bookmark(s) configured ({group_count} group(s)). Bookmarks control visual state and filter context.",

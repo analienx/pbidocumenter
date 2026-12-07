@@ -7,6 +7,7 @@ This module centralizes all static lookup data including:
 - Namespace-to-category fallbacks
 """
 
+import re
 import typing
 
 from pbip_documenter.config import C
@@ -264,3 +265,29 @@ _DECO_VTS: set[typing.Any] = {
 _SLICER_VTS: set[typing.Any] = {"slicer", "advancedSlicerVisual", "listSlicer"}
 _BTN_VTS: set[typing.Any] = {"actionButton", "button"}
 _UNKNOWN: set[typing.Any] = {"", "unknown", "(not found)", "null", "none"}
+_FACT_WORDS = ("fact", "fct")
+_DIM_WORDS = ("dim", "dimension", "lookup")
+
+
+def table_role(name: typing.Any) -> str:
+    """Fact, Dimension or Other, from the naming convention; "FactSales" and "Fact Sales" count too."""
+    first = re.split(r"[\s_\-.]+|(?<=[a-z])(?=[A-Z])", str(name or "").strip(), maxsplit=1)
+    head = (first[0] if first else "").lower()
+    if head in _FACT_WORDS:
+        return "Fact"
+    if head in _DIM_WORDS:
+        return "Dimension"
+    return "Other"
+
+
+def storage_mode(table: typing.Any) -> str:
+    """How a table is stored, from its partitions: Import unless the model says otherwise."""
+    modes = {str((p or {}).get("mode") or "").strip().lower() for p in (table or {}).get("partitions") or []}
+    kinds = {str((p or {}).get("type") or "").strip().lower() for p in (table or {}).get("partitions") or []}
+    if "calculated" in kinds and len(kinds) == 1:
+        return "Calculated"
+    names = {"import": "Import", "directquery": "DirectQuery", "dual": "Dual", "push": "Push", "directlake": "DirectLake"}
+    found = sorted({names[m] for m in modes if m in names})
+    if len(found) > 1:
+        return "Mixed"
+    return found[0] if found else "Import"

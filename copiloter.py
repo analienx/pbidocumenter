@@ -238,16 +238,8 @@ COMMON_FIRST_NAMES = frozenset(
         "rachel",
         "carolyn",
         "janet",
-        "emily",
-        "bree",
-        "brian",
-        "kim",
-        "eory",
         "kathryn",
         "miranda",
-        "hatheway",
-        "madera",
-        "harbin",
         "taylor",
     ]
 )
@@ -346,31 +338,46 @@ class TmdlParser:
         }
         if not text:
             return result
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
 
         m = re.search(r"^table\s+(?:'([^']+)'|(\S+))", text, re.MULTILINE)
         if m:
             result["name"] = m.group(1) or m.group(2)
 
-        m2 = re.search(r"dataCategory:\s*(.+)", text)
+        # Restrict table-level properties to the table header before nested child declarations.
+        header_end = re.search(
+            r"^\t(?:column|measure|partition|hierarchy|calculationGroup)\b", text, re.MULTILINE
+        )
+        table_header = text[: header_end.start()] if header_end else text
+
+        m2 = re.search(r"^\tdataCategory:\s*(.+)$", table_header, re.MULTILINE)
         if m2:
             result["data_category"] = m2.group(1).strip()
 
-        m3 = re.search(r"^table\b.*?\n(?:.*?\n)*?\tlineageTag:\s*(\S+)", text)
+        m3 = re.search(r"^\tlineageTag:\s*(\S+)", table_header, re.MULTILINE)
         if m3:
             result["lineage_tag"] = m3.group(1).strip()
 
-        if re.search(r"changedProperty\s*=\s*IsHidden", text):
+        if re.search(r"^\tisHidden\s*$", table_header, re.MULTILINE) or re.search(
+            r"^\tchangedProperty\s*=\s*IsHidden\b", table_header, re.MULTILINE
+        ):
             result["is_hidden"] = True
         if re.search(r"^\tcalculationGroup\b", text, re.MULTILINE):
             result["is_calculation_group"] = True
 
+        # Match both physical columns (`column Name`) and calculated columns (`column Name = <expr>`),
+        # tolerating blank lines inside blocks and files without a trailing newline.
+        _block_stop = (
+            r"(?=\n\t(?:measure|column|partition|hierarchy|calculationItem|annotation|changedProperty|"
+            r"calculationGroup)\b|\Z)"
+        )
         for cm in re.finditer(
-            r"^\tcolumn\s+(?:'([^']+)'|(\S+))\s*\n((?:\t\t.+\n)*)",
+            r"^\tcolumn\s+(?:'([^']+)'|(\S+))(?:[ \t]*=[^\n]*)?[ \t]*(?:\n([\s\S]*?))?" + _block_stop,
             text,
             re.MULTILINE,
         ):
             col_name = cm.group(1) or cm.group(2)
-            col_body = cm.group(3)
+            col_body = cm.group(3) or ""
             col: dict[typing.Any, typing.Any] = {"name": col_name}
             dt = re.search(r"dataType:\s*(\S+)", col_body)
             if dt:
@@ -386,7 +393,7 @@ class TmdlParser:
             sb = re.search(r"summarizeBy:\s*(\S+)", col_body)
             if sb:
                 col["summarize_by"] = sb.group(1)
-            if re.search(r"isHidden", col_body):
+            if re.search(r"^\t\tisHidden\b", col_body, re.MULTILINE):
                 col["is_hidden"] = True
             sbc = re.search(r"sortByColumn:\s*(?:'([^']+)'|(\S+))", col_body)
             if sbc:
@@ -428,25 +435,25 @@ class TmdlParser:
             result["measures"].append(meas)
 
         for pm in re.finditer(
-            r"^\tpartition\s+(?:'([^']+)'|(\S+))\s*=\s*(\w+)\s*\n((?:\t\t.+\n)*)",
+            r"^\tpartition\s+(?:'([^']+)'|(\S+))\s*=\s*(\w+)[ \t]*(?:\n([\s\S]*?))?" + _block_stop,
             text,
             re.MULTILINE,
         ):
             part_name = pm.group(1) or pm.group(2)
             part_mode_type = pm.group(3)
-            part_body = pm.group(4)
+            part_body = pm.group(4) or ""
             part: dict[typing.Any, typing.Any] = {"name": part_name, "type": part_mode_type}
-            if part_mode_type == "calculated":
-                src_match2 = re.search(r"source\s*=\s*\n?([\s\S]*)", pm.group(4))
-                if src_match2:
-                    part["calculated_dax"] = src_match2.group(1).strip()
             mode_m = re.search(r"mode:\s*(\S+)", part_body)
             if mode_m:
                 part["mode"] = mode_m.group(1)
             src_match = re.search(r"source\s*=\s*\n?([\s\S]*)", part_body)
             if src_match:
-                src_lines = [line.strip() for line in src_match.group(1).split("\n") if line.strip()]
-                part["m_expression"] = "\n".join(src_lines)
+                raw_src = src_match.group(1)
+                if part_mode_type == "calculated":
+                    part["calculated_dax"] = raw_src.strip()
+                else:
+                    src_lines = [line.strip() for line in raw_src.split("\n") if line.strip()]
+                    part["m_expression"] = "\n".join(src_lines)
             result["partitions"].append(part)
 
         hierarchy_headers = list(re.finditer(r"^\thierarchy\s+(?:'([^']+)'|(\S+))\s*$", text, re.MULTILINE))
@@ -496,31 +503,38 @@ class TmdlParser:
         return result
 
     @staticmethod
+    def _split_column_ref(ref: str) -> tuple[str, str] | None:
+        """Split a TMDL ``Table.Column`` reference, respecting single-quoted names containing dots."""
+        m = re.fullmatch(r"(?:'((?:[^']|'')+)'|([^.'\s]+))\.(?:'((?:[^']|'')+)'|([^.'\s]+))", ref.strip())
+        if not m:
+            return None
+        table = (m.group(1) or m.group(2) or "").replace("''", "'").strip()
+        field = (m.group(3) or m.group(4) or "").replace("''", "'").strip()
+        return (table, field) if table and field else None
+
+    @staticmethod
     def parse_relationships(text: str) -> typing.Any:
         """Extract relationships from relationships.tmdl."""
         rels: list[typing.Any] = []
         if not text:
             return rels
-        for rm in re.finditer(r"^relationship\s+(\S+)\s*\n((?:\t.+\n)*)", text, re.MULTILINE):
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+        for rm in re.finditer(r"^relationship\s+(\S+)[ \t]*(?:\n([\s\S]*?))?(?=\n^relationship\s|\Z)", text, re.MULTILINE):
             rel_id = rm.group(1)
-            body = rm.group(2)
+            body = rm.group(2) or ""
             rel: dict[typing.Any, typing.Any] = {"id": rel_id}
             fc = re.search(r"fromColumn:\s*(.+)", body)
             tc = re.search(r"toColumn:\s*(.+)", body)
             if fc:
                 rel["from_column"] = fc.group(1).strip()
+                split_from = TmdlParser._split_column_ref(rel["from_column"])
+                if split_from:
+                    rel["from_table"], rel["from_field"] = split_from
             if tc:
                 rel["to_column"] = tc.group(1).strip()
-            if fc:
-                parts = fc.group(1).strip().split(".")
-                if len(parts) == 2:
-                    rel["from_table"] = parts[0].strip("' ")
-                    rel["from_field"] = parts[1].strip("' ")
-            if tc:
-                parts = tc.group(1).strip().split(".")
-                if len(parts) == 2:
-                    rel["to_table"] = parts[0].strip("' ")
-                    rel["to_field"] = parts[1].strip("' ")
+                split_to = TmdlParser._split_column_ref(rel["to_column"])
+                if split_to:
+                    rel["to_table"], rel["to_field"] = split_to
             cf = re.search(r"crossFilteringBehavior:\s*(\S+)", body)
             if cf:
                 rel["cross_filtering"] = cf.group(1)
@@ -716,7 +730,11 @@ class TmdlParser:
                 else:
                     full_expr = "(no filter)"
 
-                result["table_permissions"].append({"table": table_name, "filter": full_expr})
+                # "expression" is what the renderer and the observation rules read; "filter" is kept for
+                # anything still using the older name.
+                result["table_permissions"].append(
+                    {"table": table_name, "expression": full_expr, "filter": full_expr}
+                )
                 continue
             i += 1
 
@@ -725,13 +743,13 @@ class TmdlParser:
         result["has_rls"] = result["filtered_table_count"] > 0
         complexity_score = 0
         for tp in result.get("table_permissions", []):
-            expr = (tp.get("expression") or "").upper()
-            if not expr:
+            expr = (tp.get("expression") or "").strip().upper()
+            if not expr or expr == "(NO FILTER)":
                 continue
             if "VAR " in expr or " RETURN" in expr:
-                complexity_score += 2
+                complexity_score += 3
             elif any(tok in expr for tok in ("CALCULATE(", "FILTER(", "&&", "||", " IN {")):
-                complexity_score += 1
+                complexity_score += 2
             else:
                 complexity_score += 1
         if complexity_score >= 3:
@@ -1176,7 +1194,7 @@ class ReportExtractor:
 
         for pf in page_folders:
             page_json = safe_read_json(pf / "page.json")
-            if not page_json:
+            if not isinstance(page_json, dict) or not page_json:
                 self.warnings.append(f"ERROR: Could not read page.json in {pf.name}")
                 continue
             page: dict[typing.Any, typing.Any] = {
@@ -1365,7 +1383,7 @@ class ReportExtractor:
                     fields_used.append(field_info)
             if fields_used:
                 visual["fields"] = fields_used
-            if vis.get("visualType", "").lower() in ("slicer", "advancedslicervisual"):
+            if (vis.get("visualType") or "").lower() in ("slicer", "advancedslicervisual", "listslicer"):
                 mode_val = ""
                 with contextlib.suppress(Exception):
                     mode_val = (
@@ -1387,7 +1405,7 @@ class ReportExtractor:
             if action:
                 visual["action"] = action
             # Extract button text for action buttons
-            if vis.get("visualType", "").lower() in ("actionbutton", "button"):
+            if (vis.get("visualType") or "").lower() in ("actionbutton", "button"):
                 btn_text = self._extract_button_text(vis)
                 if btn_text:
                     visual["button_text"] = btn_text
@@ -1402,7 +1420,7 @@ class ReportExtractor:
                         "id": cid,
                         "visual_type": child.get("visualType", UNKNOWN),
                     }
-                    if child.get("visualType", "").lower() in ("actionbutton", "button"):
+                    if (child.get("visualType") or "").lower() in ("actionbutton", "button"):
                         btn_text = self._extract_button_text(child)
                         if btn_text:
                             child_vis["button_text"] = btn_text
@@ -1541,7 +1559,7 @@ class ReportExtractor:
         if fields_used:
             visual["fields"] = fields_used
 
-        if visual_type.lower() in ("slicer", "advancedslicervisual"):
+        if (visual_type or "").lower() in ("slicer", "advancedslicervisual", "listslicer"):
             mode_val = ""
             with contextlib.suppress(Exception):
                 mode_val = (
@@ -1710,9 +1728,9 @@ class ReportExtractor:
             exp = bdata.get("explorationState", {})
             if exp.get("activeSection"):
                 bm["active_section"] = exp["activeSection"]
-            filters = exp.get("filters", {})
+            filters = exp.get("filters") or {}
             filter_entities = set()
-            for fgroup in filters.get("byExpr", []) + filters.get("byColumn", []):
+            for fgroup in (filters.get("byExpr") or []) + (filters.get("byColumn") or []):
                 expr = fgroup.get("expression", {})
                 for ftype in ("Column", "Measure"):
                     if ftype in expr:
@@ -1726,7 +1744,6 @@ class ReportExtractor:
             bid = bm["id"]
             if bid in group_map:
                 bm["group"] = group_map[bid]
-                bm["is_group"] = False
             if bid in child_to_parent:
                 bm["parent_group_id"] = child_to_parent[bid]
             # triggered_by populated later by _cross_reference_bookmarks
@@ -2122,7 +2139,7 @@ def generate_copilot_input_md(summary: dict) -> typing.Any:
         lines.append("")
         dims, facts, others = [], [], []
         for t in sm["tables"]:
-            name = t.get("name", "?")
+            name = t.get("name") or "?"
             if name.upper().startswith("DIM"):
                 dims.append(t)
             elif name.upper().startswith("FACT"):
@@ -2260,7 +2277,7 @@ def generate_copilot_input_md(summary: dict) -> typing.Any:
                 vid = vis.get("id", "?")
                 pos = vis.get("position", {})
                 pos_str = ""
-                if pos and pos.get("x") is not None:
+                if pos and all(pos.get(k) is not None for k in ("x", "y", "width", "height")):
                     pos_str = f" @ ({pos.get('x', 0):.0f},{pos.get('y', 0):.0f} {pos.get('width', 0):.0f}x{pos.get('height', 0):.0f})"
                 if vis.get("fields"):
                     field_strs: list[typing.Any] = []
@@ -2483,10 +2500,10 @@ def main() -> typing.Any:
 
     def _is_component_folder(d: Path) -> typing.Any:
         name = d.name
-        if name.endswith(".Report") or name.endswith(".SemanticModel"):
-            base_name = name.replace(".Report", "").replace(".SemanticModel", "")
-            parent_pbip = list(d.parent.glob(f"{base_name}.pbip"))
-            return len(parent_pbip) > 0
+        for suffix in (".Report", ".SemanticModel"):
+            if name.endswith(suffix):
+                base_name = name[: -len(suffix)]
+                return (d.parent / f"{base_name}.pbip").exists()
         return False
 
     all_dirs = [d for d in sorted(REPORTS_DIR.iterdir()) if d.is_dir()]

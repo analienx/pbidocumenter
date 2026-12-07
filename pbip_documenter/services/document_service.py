@@ -17,10 +17,12 @@ from pbip_documenter.analysis.connectors import _detect_connectors, _scan_all_so
 from pbip_documenter.analysis.dax import _dax_pattern, _transforms
 from pbip_documenter.analysis.lineage import insert_lineage_diagram
 from pbip_documenter.analysis.observations import generate_observations
+from pbip_documenter.analysis.registries import _DECO_VTS, _SLICER_VTS, storage_mode, table_role
 from pbip_documenter.analysis.schema import insert_star_schema
 from pbip_documenter.config import _SCHEMA_LANDSCAPE_MARGIN_CM, FONT, C
 from pbip_documenter.continuity.fields import SCOPE_DEFAULT, SUPPORT_CUSTOM_DEFAULT
 from pbip_documenter.continuity.plan import Context
+from pbip_documenter.docx_render.diagrams import reset_diagram_state
 from pbip_documenter.docx_render.navigation import add_navigation, bookmark_navigation_targets
 from pbip_documenter.docx_render.pagination import (
     _BLOCK_BUFFER_IN,
@@ -296,28 +298,6 @@ def _naming_convention_observations(sm: typing.Any) -> typing.Any:
     return observations
 
 
-def _render_generated_section(doc: typing.Any, title: typing.Any, section: typing.Any) -> typing.Any:
-    h2(doc, title)
-    if not section:
-        suggested(doc, "No generated content available.")
-        return
-
-    body(doc, section.text)
-    if section.assumptions:
-        h3(doc, "Assumptions")
-        for item in section.assumptions:
-            suggested_bullet(doc, item)
-    if section.missing_information:
-        h3(doc, "Missing information to confirm")
-        for item in section.missing_information:
-            suggested_bullet(doc, item)
-    if section.traceability_notes:
-        h3(doc, "Traceability notes")
-        for item in section.traceability_notes:
-            bullet_item(doc, item)
-    callout(doc, f"Generated source: {section.source}")
-
-
 def _join_list(values: typing.Any, empty: typing.Any = "—") -> typing.Any:
     vals = [str(v) for v in (values or []) if v not in (None, "", "(not found)")]
     return ", ".join(vals) if vals else empty
@@ -540,7 +520,6 @@ def _render_visual_actions(
         act = v["action"]
         act_type = act.get("type", "?")
         visual_label = v.get("button_text", "") or v.get("visual_type", "?")
-        v.get("id", "")[:8]
 
         target = "\u2014"
         detail = "\u2014"
@@ -913,6 +892,7 @@ def build_doc(
     augmentation: typing.Any = None,
     continuity: typing.Any = None,
 ) -> typing.Any:
+    reset_diagram_state()
     if continuity is None:
         continuity = Context("1.0", None, mode)
     LOCAL_ONLY = os.environ.get("PBIP_DOCUMENTER_LOCAL_ONLY", "1").lower() not in ("0", "false", "no")
@@ -1177,18 +1157,11 @@ def build_doc(
     trows: list[typing.Any] = []
     for t in tables:
         n = t.get("name") or "?"
-        role = (
-            "Fact"
-            if any(n.lower().startswith(p) for p in ("fact_", "fct_"))
-            else "Dimension"
-            if any(n.lower().startswith(p) for p in ("dim_", "dimension_"))
-            else "Other"
-        )
         trows.append(
             [
                 n,
-                role,
-                "Import",
+                table_role(n),
+                storage_mode(t),
                 str(len(t.get("columns", []))),
                 str(len(t.get("measures", []))),
                 "Yes" if t.get("is_hidden") else "",
@@ -1368,8 +1341,9 @@ def build_doc(
     for pg in pages:
         vts = pg.get("visual_type_summary", {})
         tot = pg.get("visual_count", len(pg.get("visuals", [])))
-        dv = sum(v for k, v in vts.items() if k not in ("shape", "basicShape", "image", "textbox"))
-        sl = vts.get("slicer", 0) + vts.get("advancedSlicerVisual", 0)
+        # Slicers are counted once, in their own column; Decorative is what is left after both.
+        dv = sum(v for k, v in vts.items() if k not in _SLICER_VTS and k not in _DECO_VTS)
+        sl = sum(v for k, v in vts.items() if k in _SLICER_VTS)
         pgrows.append(
             [pg.get("display_name", "?"), pg.get("type", "Standard"), str(tot), str(dv), str(sl), str(tot - dv - sl)]
         )
@@ -1422,12 +1396,11 @@ def build_doc(
             f"Report page \u2014 {pg_name}{(' [' + pg_type + ']') if pg_type and pg_type.lower() != 'standard' else ''}"
         )
         visuals = pg.get("visuals", [])
-        slicers = [v for v in visuals if v.get("visual_type", "") in ("slicer", "advancedSlicerVisual")]
+        slicers = [v for v in visuals if v.get("visual_type", "") in _SLICER_VTS]
         dvis = [
             v
             for v in visuals
-            if v.get("visual_type", "")
-            not in ("slicer", "advancedSlicerVisual", "shape", "basicShape", "image", "textbox")
+            if v.get("visual_type", "") not in _SLICER_VTS and v.get("visual_type", "") not in _DECO_VTS
         ]
 
         # --- PAGE BREAK DECISION (before heading is rendered) ---
@@ -1611,8 +1584,6 @@ def build_doc(
     else:
         h2(doc, "3.5 Data security")
         body(doc, "No RLS roles were detected in the local semantic model. Effective workspace access and any external row/object security require separate confirmation.")
-        if report_name.startswith("MSL"):
-            callout(doc, "[Note: MSL reports typically require RLS. Verify if this is intentional.]")
 
     page_break(doc)
     h2(doc, "3.6 Technical observations")

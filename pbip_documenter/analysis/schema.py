@@ -106,7 +106,7 @@ def _role(t: typing.Any) -> typing.Any:
         n.startswith("dim date")
         or n.startswith("table date")
         or "calendar" in n
-        or n in ("_cal", "_cal cm", "cal comarketing")
+        or n == "_cal"
     ):
         return "date"
     if n.startswith("dim ") or n.startswith("dim") or "dimension" in n:
@@ -567,7 +567,8 @@ def _render_focus(
         sx, sy = _box_edge_point(x1, y1, w[a] // 2, h[a] // 2, x2, y2)
         ex, ey = _box_edge_point(x2, y2, w[b] // 2, h[b] // 2, x1, y1)
         si, ei = _idx((x1, y1), (x2, y2))
-        both = (r.get("cross_filtering") or "").lower() in ("both", "bi", "bidirectional")
+        # TMDL writes "bothDirections"; the shorter spellings come from older models and the REST API.
+        both = (r.get("cross_filtering") or "").lower() in ("both", "bi", "bidirectional", "bothdirections")
         shapes.append(
             _dml_connector(
                 sx,

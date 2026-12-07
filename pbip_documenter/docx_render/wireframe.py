@@ -388,20 +388,24 @@ def insert_page_layout(
         else:
             name = vt[:22]
 
+        px = pos.get("x") or 0
+        py = pos.get("y") or 0
+        pw = pos.get("width") or 100
+        ph = pos.get("height") or 50
         items.append(
             {
                 "vis": vis,
                 "vt": vt,
                 "cat": cat,
                 "name": name,
-                "px": pos.get("x", 0),
-                "py": pos.get("y", 0),
-                "pw": pos.get("width", 100),
-                "ph": pos.get("height", 50),
-                "fx": pos.get("x", 0) / pw_pg,
-                "fy": pos.get("y", 0) / ph_pg,
-                "fw": pos.get("width", 100) / pw_pg,
-                "fh": pos.get("height", 50) / ph_pg,
+                "px": px,
+                "py": py,
+                "pw": pw,
+                "ph": ph,
+                "fx": px / pw_pg,
+                "fy": py / ph_pg,
+                "fw": pw / pw_pg,
+                "fh": ph / ph_pg,
             }
         )
 
@@ -697,24 +701,25 @@ def insert_page_layout(
                     area = bw_in * bh_in
                     bw_s = "12700" if area > 3.0 else "9525" if area > 1.0 else "6350" if area > 0.3 else "4762"
 
-                    row_shapes.append(
-                        _dml_shape(
-                            _snap(rx),
-                            _snap(y),
-                            _snap(bw),
-                            _snap(bh),
-                            fill,
-                            lines,
-                            border_color=border,
-                            border_w=bw_s,
-                            lIns="27000",
-                            rIns="27000",
-                            tIns="18000",
-                            bIns="18000",
-                            autofit=False,
-                            anchor="ctr",
+                    if not dry_run:
+                        row_shapes.append(
+                            _dml_shape(
+                                _snap(rx),
+                                _snap(y),
+                                _snap(bw),
+                                _snap(bh),
+                                fill,
+                                lines,
+                                border_color=border,
+                                border_w=bw_s,
+                                lIns="27000",
+                                rIns="27000",
+                                tIns="18000",
+                                bIns="18000",
+                                autofit=False,
+                                anchor="ctr",
+                            )
                         )
-                    )
 
                     rx += bw + GAP
 
@@ -726,13 +731,15 @@ def insert_page_layout(
     def _zone_hdr(
         x: typing.Any, y: typing.Any, w: typing.Any, label: typing.Any, count: typing.Any, color: typing.Any
     ) -> typing.Any:
+        if dry_run:
+            return None
         return _dml_shape(
             _snap(x),
             _snap(y),
             _snap(w),
             _snap(ZONE_HDR_H),
             None,
-            [{"text": f"{label}  ({count})", "sz": 13, "bold": True, "color": color, "opacity": 0.65}],
+            [{"text": f"{label}  ({count})", "sz": 13, "bold": True, "color": color}],
             border_color=color,
             border_w="4762",
             geom="rect",
@@ -795,6 +802,10 @@ def insert_page_layout(
         parts.append(f"{n_deco} decorative omitted")
 
     INFO_H = E(0.14)
+    total_h = y_cursor + INFO_H + PAD
+    if dry_run:
+        return int(_snap(total_h))
+
     shapes.append(
         _dml_shape(
             _snap(PAD),
@@ -813,8 +824,6 @@ def insert_page_layout(
         )
     )
 
-    total_h = y_cursor + INFO_H + PAD
-
     # ── 8. Canvas border + insert ─────────────────────────────────────────
     shapes.insert(
         0,
@@ -831,9 +840,6 @@ def insert_page_layout(
             adj=None,
         ),
     )
-
-    if dry_run:
-        return int(_snap(total_h))
 
     _DIAGRAM_ID_COUNTER[0] += 1
     _insert_diagram(
