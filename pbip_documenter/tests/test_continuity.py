@@ -626,3 +626,28 @@ def test_each_carried_numbered_list_restarts_at_one() -> None:
     registered = dst.part.numbering_part.element
     for num_id in set(ids):
         assert registered.xpath(f'w:num[@w:numId="{num_id}"]/w:lvlOverride/w:startOverride/@w:val') == ["1"]
+
+
+def test_two_places_edited_differently_keep_the_first_and_show_the_other_in_the_document(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    doc_owner = Place("row", "Document control", "Business Owner")
+    support_owner = Place("row", "4.1 Support contacts", "Business Owner")
+    out = tmp_path / "out"
+    _, first = gen(capsys, project, out)
+    v10 = Path(first["outputs"][0])
+    edit(v10, v10, {doc_owner: ["Owner A"], support_owner: ["Owner B"]})
+
+    _, second = gen(capsys, project, out, "--force")
+    v11 = Path(second["outputs"][0])
+    review = next(i for i in only(second)["review_items"] if i["field"] == "business_owner")
+    assert "edited differently" in review["reason"] and "Owner B" not in json.dumps(second)  # no text in the JSON
+    assert field(v11, doc_owner) == field(v11, support_owner) == "Owner A"
+    lines = [p.text for t in Document(str(v11)).tables for r in t.rows for c in r.cells for p in c.paragraphs]
+    assert any(t.startswith("[REVIEW:") and "Owner B" in t for t in lines)  # shown where the owner will see it
+
+    edit(v11, v11, {support_owner: ["Owner C"]})  # the owner settles it by editing one place
+    _, third = gen(capsys, project, out, "--force")
+    v12 = Path(third["outputs"][0])
+    assert field(v12, doc_owner) == field(v12, support_owner) == "Owner C"
+    assert not any("edited differently" in i["reason"] for i in only(third)["review_items"])

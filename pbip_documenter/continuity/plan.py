@@ -246,16 +246,16 @@ def inherit_from(prev: Previous, now: dict[str, str], extra_defaults: dict[str, 
             decisions[f.key] = Decision(f.key, "reset")
             continue
         # Legacy places are a fallback for documents that predate a field; never an addition to a current one.
-        targets = [t for t in (locate(found, p) for p in f.places if not p.legacy) if t is not None]
+        targets = [(p, t) for p in f.places if not p.legacy if (t := locate(found, p)) is not None]
         if not targets and meta is None:
-            targets = [t for t in (locate(found, p) for p in f.places if p.legacy) if t is not None]
+            targets = [(p, t) for p in f.places if p.legacy if (t := locate(found, p)) is not None]
         if not targets:
             decisions[f.key] = Decision(f.key, "missing")
             if (meta is None and not f.introduced) or f.key in stored:
                 missing.append(_label(f))
             continue
-        humans = []
-        for target in targets:
+        humans: list[tuple[Place, Any]] = []
+        for place, target in targets:
             text = content_text(target.items)
             if has_tracked_changes(target.items):
                 blocked.append(_label(f))
@@ -266,29 +266,37 @@ def inherit_from(prev: Previous, now: dict[str, str], extra_defaults: dict[str, 
                 patterns = f.defaults + extra_defaults.get(f.key, ())
                 untouched = any(re.fullmatch(rx, text) for rx in patterns)
             if not untouched:
-                humans.append(target)
+                humans.append((place, target))
         if not humans:
             decisions[f.key] = Decision(f.key, "default")
             continue
-        chosen = humans[0]
+        candidates = humans
         record = stored.get(f.key)
         if len(humans) > 1 and isinstance(record, dict):
-            # Several places hold owner text: the one edited since generation is the newest.
-            edited = [t for t in humans if package.sha256_text(content_text(t.items)) != record.get("written")]
-            chosen = (edited or humans)[0]
+            # Several places hold owner text: one edited since generation is the newest and wins outright.
+            edited = [h for h in humans if package.sha256_text(content_text(h[1].items)) != record.get("written")]
+            candidates = edited or humans
+        chosen_place, chosen = candidates[0]  # several fresh edits: the first place in the document is kept
+        rivals = [(p, t) for p, t in candidates[1:] if content_text(t.items) != content_text(chosen.items)]
         decision = Decision(f.key, "carry", chosen.items)
         changed = [g for g in f.groups if g in old_groups and old_groups[g] != now.get(g)]
+        fresh: list[str] = []  # reasons that need a new review line; an open one already has its line
         if has_marker(chosen.items):
             decision.reasons.append("review requested in the previous version is still open")
         elif meta is None:
-            decision.reasons.append("recovered from an earlier document; confirm it is still correct")
+            fresh.append("recovered from an earlier document; confirm it is still correct")
         elif changed:
-            decision.reasons.append(f"{', '.join(g.replace('_', ' ') for g in changed)} changed since version "
-                                    f"{prev.version}")
-        if decision.reasons and not has_marker(chosen.items):
-            decision.marker = f"{MARKER} {decision.reasons[0]} — delete this line once confirmed]"
-        if len({content_text(t.items) for t in humans}) > 1:
-            decision.reasons.append("differs between Document control and Support contacts")
+            fresh.append(f"{', '.join(g.replace('_', ' ') for g in changed)} changed since version {prev.version}")
+        if rivals:
+            fresh.append(f"edited differently in {chosen_place.scope} and {rivals[0][0].scope}; "
+                         f"kept {chosen_place.scope}")
+        decision.reasons.extend(fresh)
+        if fresh:
+            note = "; ".join(fresh)
+            if rivals:  # the other text is shown in the document only, never in the JSON result
+                other = " / ".join(content_text(rivals[0][1].items).splitlines())[:200]
+                note += f" (the other text was: {other})"
+            decision.marker = f"{MARKER} {note} — delete this line once confirmed]"
         decisions[f.key] = decision
     extras: list[Extra] = []
     unrecognised: list[str] = []
