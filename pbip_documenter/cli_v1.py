@@ -18,17 +18,21 @@ from collections.abc import Sequence
 from importlib import metadata
 from pathlib import Path
 from typing import Any, NoReturn
-from zipfile import BadZipFile, ZipFile
-
-from docx.image.image import Image as DocxImage
 
 from copiloter import PbipProject, _resolve_reports_dir
 from pbip_documenter.cli_artifacts import artifact_record, file_sha256, manifest_path, write_manifest
-from pbip_documenter.cli_validation import SCHEMA_VERSION, diagnostic, inventory, source_fingerprint, validate_project
+from pbip_documenter.cli_validation import (
+    SCHEMA_VERSION,
+    diagnostic,
+    inventory,
+    logo_problem,
+    source_fingerprint,
+    template_problem,
+    validate_project,
+)
 from pbip_documenter.config import VERSION
 from pbip_documenter.continuity import package as continuity_package
 from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan, open_in_word
-from pbip_documenter.docx_render.template import LOGO_SUFFIXES
 from pbip_documenter.ui import Console, plural
 
 COMMANDS = {"generate", "validate", "inspect", "doctor"}
@@ -143,12 +147,13 @@ def _print_continuity(con: Console, item: dict[str, Any]) -> None:
     if rows:
         con.line()
     con.line("    " + con.paint(f"To review ({len(review)})", "bold", "yellow"))
-    shown = review[:12]
-    labels = [str(entry.get("label", entry["field"])) for entry in shown]
+    first = review[:12]
+    labels = [str(entry.get("label", entry["field"])) for entry in first]
     pad = min(max(len(label) for label in labels), 30)
-    for number, (entry, label) in enumerate(zip(shown, labels, strict=True), 1):
+    for number, (entry, label) in enumerate(zip(first, labels, strict=True), 1):
         prefix = f"      {number:>2}  " + con.paint(label.ljust(pad), "bold") + "  "
-        for text in con.hang(prefix, 6 + 4 + pad + 2, entry["reason"]):
+        # Measured from the label actually printed: one longer than the column still wraps under itself.
+        for text in con.hang(prefix, 6 + 4 + max(len(label), pad) + 2, entry["reason"]):
             con.line(text)
     if len(review) > 12:
         con.line(f"      ... and {len(review) - 12} more (see the summary at the top of the document)")
@@ -341,47 +346,32 @@ def _resolved_logo(args: argparse.Namespace) -> Path | None:
     return Path(found) if found else None
 
 
-def _logo_problem(logo: Path) -> dict[str, str] | None:
-    if not logo.is_file():
-        return diagnostic("LOGO_NOT_FOUND", "error", "Logo path does not exist")
-    if logo.suffix.lower() == ".svg":
-        return diagnostic("LOGO_INVALID", "error", f"{logo.name}: SVG logos are not supported; export a PNG")
-    try:
-        if logo.suffix.lower() not in LOGO_SUFFIXES:
-            raise ValueError(logo.suffix)
-        DocxImage.from_file(str(logo))
-    except Exception:
-        return diagnostic("LOGO_INVALID", "error", f"{logo.name} is not a readable PNG, JPEG, GIF, BMP or TIFF image")
-    return None
-
-
-def _generate_precheck(
-    args: argparse.Namespace, projects: list[PbipProject], paths: list[str], plans: list[Plan]
-) -> list[dict[str, str]]:
+def _argument_problems(args: argparse.Namespace, projects: list[PbipProject]) -> list[dict[str, str]]:
+    """What is wrong with the request itself, before any planning work is done for it."""
     problems: list[dict[str, str]] = []
     if args.output and args.output_dir:
         problems.append(diagnostic("OUTPUT_CONFLICT", "error", "Choose --output or --output-dir, not both"))
     if args.output and len(projects) > 1:
         problems.append(diagnostic("MULTIPLE_PROJECTS", "error", "--output requires exactly one project"))
-    if args.template and not args.template.is_file():
-        problems.append(diagnostic("TEMPLATE_NOT_FOUND", "error", "Explicit Word template does not exist"))
-    elif args.template:
-        if args.template.suffix.lower() != ".docx":
-            problems.append(diagnostic("TEMPLATE_INVALID", "error", "Template must be a .docx file"))
-        else:
-            try:
-                with ZipFile(args.template) as package:
-                    if "word/document.xml" not in package.namelist():
-                        problems.append(diagnostic("TEMPLATE_INVALID", "error", "Template is not a valid Word document"))
-            except (OSError, BadZipFile):
-                problems.append(diagnostic("TEMPLATE_INVALID", "error", "Template is not a valid DOCX archive"))
+    if args.previous and len(projects) > 1:
+        problems.append(diagnostic("MULTIPLE_PROJECTS", "error", "--previous requires exactly one project"))
+    if args.template and (problem := template_problem(args.template)):
+        problems.append(problem)
     logo = _resolved_logo(args)
-    if logo and (problem := _logo_problem(logo)):
+    if logo and (problem := logo_problem(logo)):
         problems.append(problem)
     if args.output and args.output.suffix.lower() != ".docx":
         problems.append(diagnostic("OUTPUT_INVALID", "error", "Word output filename must end with .docx"))
     if args.output_dir and args.output_dir.exists() and not args.output_dir.is_dir():
         problems.append(diagnostic("OUTPUT_DIRECTORY_INVALID", "error", "Output directory path points to a file"))
+    return problems
+
+
+def _output_problems(
+    args: argparse.Namespace, paths: list[str], plans: list[Plan]
+) -> list[dict[str, str]]:
+    """What is wrong with where the documents would go; needs the resolved plans."""
+    problems: list[dict[str, str]] = []
     if args.template:
         template = args.template.expanduser().resolve()
         if any(Path(path) == template for path in paths):
@@ -550,13 +540,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         artifacts: list[dict[str, Any]] = []
         outputs: list[str] = []
         plans: list[Plan] = []
-        if args.command == "generate" and projects and code == EXIT_OK:
+        # The request is checked before any continuity planning, so a bad option is reported in its own
+        # terms instead of behind a predecessor problem found while planning work that will not run.
+        refused = _argument_problems(args, projects) if args.command == "generate" and projects else []
+        if args.command == "generate" and projects and code == EXIT_OK and not refused:
             plans, plan_problems = _plan_all(args, projects, results, summaries)
             errors.extend(plan_problems)
             if len(plans) == len(projects):
                 planned = [str(plan.output.resolve()) for plan in plans]
         if args.command == "generate":
-            precheck = _generate_precheck(args, projects, planned, plans) if projects else []
+            precheck = refused + (_output_problems(args, planned, plans) if projects and not refused else [])
             blocking = [d for d in errors if d["severity"] == "error"]
             if precheck or (blocking and code == EXIT_OK):
                 errors.extend(precheck)
@@ -564,8 +557,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             elif code == EXIT_OK and not args.dry_run:
                 code, outputs, generation_errors, artifacts = _run_generate(args, projects, results, planned, plans)
                 errors.extend(generation_errors)
+                written = set(outputs)
                 for plan, path in zip(plans, planned, strict=True):
-                    _finish_report(plan, Path(path))
+                    if path in written:  # a batch that stopped early leaves the rest unwritten
+                        _finish_report(plan, Path(path))
         payload = _result(
             args.command, code, projects=results, diagnostics=errors, outputs=outputs,
             **({"planned_outputs": planned, "dry_run": args.dry_run, "artifacts": artifacts,

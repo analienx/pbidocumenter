@@ -12,7 +12,6 @@ from pathlib import Path
 from zipfile import ZipFile
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "contoso-retail"
-TEMPLATE = Path(__file__).resolve().parents[1] / "Templates" / "Design Specification Template.docx"
 
 
 def run(executable: str, cwd: Path, *args: str) -> tuple[int, dict]:
@@ -109,8 +108,9 @@ def main() -> None:
 
         # The built-in logo is package data. An installed wheel carries no Word template, so use the repository's:
         # if packaging drops the PNG the header quietly falls back to the "ORG logo" placeholder text.
+        # No --template: the installed package must bring its own, header logo included.
         templated = root / "contoso-templated.docx"
-        code, _ = run(executable, root, "generate", str(EXAMPLE), "--output", str(templated), "--template", str(TEMPLATE))
+        code, _ = run(executable, root, "generate", str(EXAMPLE), "--output", str(templated))
         assert code == 0 and templated.is_file()
         with ZipFile(templated) as archive:
             headers = [n for n in archive.namelist() if n.startswith("word/header") and n.endswith(".xml")]

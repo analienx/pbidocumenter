@@ -41,7 +41,12 @@ from pbip_documenter.docx_render.tables import (
     obs_card,
     prop_table,
 )
-from pbip_documenter.docx_render.template import _clear_template_body, _set_header_ids, _update_template_header
+from pbip_documenter.docx_render.template import (
+    _clear_template_body,
+    _set_header_ids,
+    _update_template_header,
+    mark_toc_dirty,
+)
 from pbip_documenter.docx_render.typography import (
     _remove_unnecessary_breaks,
     _run,
@@ -926,6 +931,7 @@ def build_doc(
     if template_path and os.path.isfile(template_path):
         doc = Document(template_path)
         _clear_template_body(doc)
+        mark_toc_dirty(doc)
         _update_template_header(
             doc, report_name, rpt.get("logical_id", ""), sm.get("logical_id", ""), version=continuity.version,
             logo=logo_path,

@@ -169,3 +169,44 @@ def test_formal_cli_schema_is_valid_for_live_results(
     ):
         _, result = call_json(capsys, [*argv, "--json"])
         jsonschema.validate(result, schema)
+
+
+def test_previous_needs_exactly_one_project(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    from pbip_documenter.tests.helpers import mini_project
+
+    root = tmp_path / "src"
+    mini_project(root, "Sales")
+    mini_project(root, "Costs")
+    previous = tmp_path / "earlier.docx"
+    previous.write_bytes(b"x")
+    code, result = call_json(capsys, ["generate", str(root), "--output-dir", str(tmp_path / "out"),
+                                      "--previous", str(previous), "--json"])
+    assert code == 2 and [d["code"] for d in result["diagnostics"]] == ["MULTIPLE_PROJECTS"]
+    assert not (tmp_path / "out").exists()
+
+
+def test_a_refused_option_is_reported_before_any_continuity_problem(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Planning runs after the request is accepted, so a bad logo is not reported as a predecessor problem."""
+    from docx import Document
+
+    from pbip_documenter.tests.helpers import managed_docx, mini_project
+
+    project = mini_project(tmp_path / "src", "Sales")
+    out = tmp_path / "out"
+    folder = out / "Sales"
+    folder.mkdir(parents=True)
+    # Two divergent previous documents: planning this fails with PREDECESSOR_AMBIGUOUS.
+    for name, text in (("a.docx", "one copy"), ("b.docx", "another copy")):
+        managed_docx(folder / name, identity="name:sales", mode="default")
+        doc = Document(str(folder / name))
+        doc.add_paragraph(text)
+        doc.save(str(folder / name))
+    code, ambiguous = call_json(capsys, ["generate", str(project), "--output-dir", str(out), "--json"])
+    assert code == 2 and [d["code"] for d in ambiguous["diagnostics"]] == ["PREDECESSOR_AMBIGUOUS"]
+    bad = tmp_path / "logo.svg"
+    bad.write_text("<svg/>", encoding="utf-8")
+    code, result = call_json(capsys, ["generate", str(project), "--output-dir", str(out),
+                                      "--logo", str(bad), "--json"])
+    assert code == 2 and [d["code"] for d in result["diagnostics"]] == ["LOGO_INVALID"]

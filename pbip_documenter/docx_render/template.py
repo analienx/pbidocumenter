@@ -1,6 +1,7 @@
 """Template loading and header manipulation."""
 
 import typing
+from collections.abc import Iterator
 from pathlib import Path
 
 from docx.enum.table import WD_ALIGN_VERTICAL
@@ -12,7 +13,8 @@ from docx.shared import Inches, Pt
 
 from pbip_documenter.config import C
 
-DEFAULT_LOGO = Path(__file__).resolve().parent.parent / "assets" / "default_logo.png"
+ASSETS = Path(__file__).resolve().parent.parent / "assets"  # what ships inside the package
+DEFAULT_LOGO = ASSETS / "default_logo.png"
 LOGO_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff")
 _LOGO_BOX = (Inches(1.85), Inches(0.48))  # the largest picture the template's logo cell holds without growing the row
 
@@ -30,17 +32,56 @@ def _clear_template_body(doc: typing.Any) -> typing.Any:
     return doc
 
 
-def _set_header_ids(doc: typing.Any, document_id: str, cmdb_id: str) -> None:
-    """Fill the template header's "Document ID:" and "CMDB ID:" boxes (merged cells repeat in ``row.cells``)."""
-    values = {"Document ID": document_id, "CMDB ID": cmdb_id}
+def _header_tables(doc: typing.Any) -> Iterator[typing.Any]:
+    """The first table of every header a page can show: default, first page and even pages.
+
+    A header that inherits from the previous section is skipped rather than asked for its table, because
+    python-docx would create an empty definition for it and blank that page's header.
+    """
     for sec in doc.sections:
-        if not sec.header.tables:
+        for header in (sec.header, sec.first_page_header, sec.even_page_header):
+            if header is sec.header or not header.is_linked_to_previous:
+                if header.tables:
+                    yield header.tables[0]
+
+
+def _unique_cells(row: typing.Any) -> list[typing.Any]:
+    """The row's cells, each once: a merged cell is repeated in ``row.cells`` for every column it spans."""
+    cells: list[typing.Any] = []
+    for cell in row.cells:
+        if all(cell._tc is not seen._tc for seen in cells):
+            cells.append(cell)
+    return cells
+
+
+def mark_toc_dirty(doc: typing.Any) -> bool:
+    """Ask Word to rebuild the template's table of contents when the document is opened.
+
+    The template carries a TOC field with the entries of the template itself. Without this the generated
+    document shows those stale entries until somebody presses F9.
+    """
+    marked = False
+    for instruction in doc.element.body.iter(qn("w:instrText")):
+        if "TOC" not in (instruction.text or ""):
             continue
-        for row in sec.header.tables[0].rows:
-            cells: list[typing.Any] = []
-            for cell in row.cells:
-                if all(cell._tc is not seen._tc for seen in cells):
-                    cells.append(cell)
+        run = instruction.getparent()
+        previous = run.getprevious() if run is not None else None
+        while previous is not None:
+            begin = previous.find(qn("w:fldChar"))
+            if begin is not None and begin.get(qn("w:fldCharType")) == "begin":
+                begin.set(qn("w:dirty"), "true")
+                marked = True
+                break
+            previous = previous.getprevious()
+    return marked
+
+
+def _set_header_ids(doc: typing.Any, document_id: str, cmdb_id: str) -> None:
+    """Fill the template header's "Document ID:" and "CMDB ID:" boxes."""
+    values = {"Document ID": document_id, "CMDB ID": cmdb_id}
+    for table in _header_tables(doc):
+        for row in table.rows:
+            cells = _unique_cells(row)
             label = cells[0].text.strip().rstrip(":").strip()
             if label in values and len(cells) > 1:
                 p = cells[1].paragraphs[0]
@@ -49,7 +90,6 @@ def _set_header_ids(doc: typing.Any, document_id: str, cmdb_id: str) -> None:
                 run = p.add_run(values[label])
                 run.font.name = "Arial"
                 run.font.size = Pt(8)
-        break
 
 
 def _set_logo(doc: typing.Any, logo: typing.Any = None) -> None:
@@ -57,16 +97,17 @@ def _set_logo(doc: typing.Any, logo: typing.Any = None) -> None:
 
     A template that already carries its own logo (no placeholder text) is left alone unless a logo is supplied.
     """
-    for sec in doc.sections:
-        if not sec.header.tables:
-            continue
-        row = sec.header.tables[0].rows[0]
-        cell = next((c for c in row.cells if "".join(c.text.split()).casefold() == "orglogo"), None)
-        picture = Path(logo) if logo else (DEFAULT_LOGO if cell is not None and DEFAULT_LOGO.is_file() else None)
+    for table in _header_tables(doc):
+        placeholder = next((c for row in table.rows for c in _unique_cells(row)
+                            if "".join(c.text.split()).casefold() == "orglogo"), None)
+        picture = Path(logo) if logo else (DEFAULT_LOGO if placeholder is not None and DEFAULT_LOGO.is_file()
+                                           else None)
         if picture is None:
-            return
-        cell = cell or row.cells[0]
+            continue
+        cell = placeholder if placeholder is not None else _unique_cells(table.rows[0])[0]
         size = DocxImage.from_file(str(picture))
+        if not size.px_width or not size.px_height:  # a header image of no size would divide by zero
+            return
         height = _LOGO_BOX[1]
         width = round(height * size.px_width / size.px_height)
         if width > _LOGO_BOX[0]:
@@ -85,7 +126,6 @@ def _set_logo(doc: typing.Any, logo: typing.Any = None) -> None:
             for name in ("w:themeFill", "w:themeFillShade", "w:themeFillTint"):
                 fill.attrib.pop(qn(name), None)
             fill.set(qn("w:fill"), "FFFFFF")
-        return
 
 
 def _update_template_header(
@@ -97,12 +137,9 @@ def _update_template_header(
     logo: typing.Any = None,
 ) -> typing.Any:
     _set_logo(doc, logo)
-    for sec in doc.sections:
-        hdr = sec.header
-        if not hdr.tables:
-            continue
-        for row in hdr.tables[0].rows:
-            for cell in row.cells:
+    for table in _header_tables(doc):
+        for row in table.rows:
+            for cell in _unique_cells(row):
                 for p in cell.paragraphs:
                     # The template prints a fixed "Revision: 1.0" on every page; keep it true to the document.
                     if p.runs and p.text.strip().startswith("Revision:"):
@@ -126,4 +163,3 @@ def _update_template_header(
                     r2.font.size = Pt(9)
                     r2.font.bold = True
                     r2.font.color.rgb = C.rgb(C.PACIFIC)
-        break

@@ -106,8 +106,14 @@ class Console:
         """``prefix`` (``shown`` columns wide once colour codes are ignored), then ``text`` wrapped under itself."""
         if not self.width:
             return [prefix + text]
-        parts = textwrap.wrap(text, max(30, self.width - 1 - shown)) or [""]
-        return [prefix + parts[0], *(" " * shown + part for part in parts[1:])]
+        room = self.width - 1 - shown
+        if room >= 24:
+            parts = textwrap.wrap(text, room) or [""]
+            return [prefix + parts[0], *(" " * shown + part for part in parts[1:])]
+        # A long label or a narrow terminal leaves no room beside the prefix: wrap below it instead of past
+        # the right edge.
+        parts = textwrap.wrap(text, max(self.width - 7, 20)) or [""]
+        return [prefix.rstrip(), *(" " * 6 + part for part in parts)]
 
     def facts(self, rows: Sequence[tuple[str, str]], indent: int = 4) -> None:
         """Aligned label/value rows; labels are quiet, values are what to read."""

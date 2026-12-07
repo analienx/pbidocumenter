@@ -161,3 +161,51 @@ def test_a_template_with_its_own_logo_is_left_alone_unless_one_is_supplied(
     logo = _picture(tmp_path / "mine.png")
     _, again = gen(capsys, project, tmp_path / "out2", "--template", str(own), "--logo", str(logo))
     assert _header_pictures(Path(again["outputs"][0])) == [logo.read_bytes()]
+
+
+def test_a_logo_file_is_found_whatever_its_capitalisation(tmp_path: Path, project: Path, capsys: Any) -> None:
+    """Windows ignores case in file names; a case-sensitive filesystem must not change which logo is used."""
+    from pbip_documenter.cli import find_logo
+
+    logo = _picture(Path.cwd() / "Logo.PNG")
+    assert find_logo() == str(logo)
+    _, result = gen(capsys, project, tmp_path / "out")
+    assert _header_pictures(Path(result["outputs"][0])) == [logo.read_bytes()]
+
+
+def test_the_word_template_ships_with_the_package(tmp_path: Path, project: Path, capsys: Any) -> None:
+    """A pip install has no repository beside it: the built-in template must come from the package itself."""
+    from pbip_documenter.cli import find_template
+    from pbip_documenter.docx_render.template import ASSETS
+
+    found = find_template()
+    assert found is not None and Path(found).parent == ASSETS
+    _, result = gen(capsys, project, tmp_path / "out")
+    assert _header_pictures(Path(result["outputs"][0]))  # the header, and therefore the logo, survived
+
+
+def test_a_template_in_the_working_folder_wins_over_the_built_in_one(tmp_path: Path) -> None:
+    from docx import Document
+
+    from pbip_documenter.cli import find_template
+
+    mine = Path.cwd() / "Design Specification Template.docx"
+    Document().save(str(mine))
+    assert find_template() == str(mine)
+
+
+def test_the_generator_refuses_an_unusable_template_or_logo_on_its_own(
+    tmp_path: Path, project: Path, capsys: Any
+) -> None:
+    """The historical command is also reachable directly: it must refuse what the planner would refuse."""
+    from pbip_documenter import cli
+
+    broken = tmp_path / "broken.docx"
+    broken.write_bytes(b"not a docx")
+    assert cli.main([str(project), "--output", str(tmp_path / "out.docx"), "--template", str(broken)]) == 2
+    assert "ERROR [TEMPLATE_INVALID]" in capsys.readouterr().out
+    bad_logo = tmp_path / "logo.svg"
+    bad_logo.write_text("<svg/>", encoding="utf-8")
+    assert cli.main([str(project), "--output", str(tmp_path / "out.docx"), "--logo", str(bad_logo)]) == 2
+    assert "ERROR [LOGO_INVALID]" in capsys.readouterr().out
+    assert not (tmp_path / "out.docx").exists()

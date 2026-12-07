@@ -11,6 +11,7 @@ import json
 import os
 from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile, ZipFile
 
 from copiloter import PbipProject, TmdlParser, build_project_summary
 
@@ -199,6 +200,41 @@ def inventory(summary: dict[str, Any], *, details: bool = False) -> dict[str, An
 
 _SOURCE_SUFFIXES = {".pbip", ".pbir", ".pbism", ".tmdl", ".bim"}  # .bim: the legacy single-file model
 _SOURCE_JSON = {"diagramLayout.json", "report.json", "model.json", "dataModelSchema.json"}
+
+
+def logo_problem(logo: Path) -> dict[str, str] | None:
+    """Why this logo cannot be placed in the header, checked before anything is written."""
+    from docx.image.image import Image as DocxImage
+
+    from pbip_documenter.docx_render.template import LOGO_SUFFIXES
+
+    if not logo.is_file():
+        return diagnostic("LOGO_NOT_FOUND", "error", "Logo path does not exist", str(logo))
+    if logo.suffix.lower() == ".svg":
+        return diagnostic("LOGO_INVALID", "error", f"{logo.name}: SVG logos are not supported; export a PNG")
+    try:
+        if logo.suffix.lower() not in LOGO_SUFFIXES:
+            raise ValueError(logo.suffix)
+        DocxImage.from_file(str(logo))
+    except Exception:
+        return diagnostic("LOGO_INVALID", "error", f"{logo.name} is not a readable PNG, JPEG, GIF, BMP or TIFF image")
+    return None
+
+
+def template_problem(template: Path) -> dict[str, str] | None:
+    """Why this Word template cannot be used; both CLIs refuse the same files."""
+    if not template.is_file():
+        return diagnostic("TEMPLATE_NOT_FOUND", "error", "Explicit Word template does not exist", str(template))
+    if template.suffix.lower() != ".docx":
+        return diagnostic("TEMPLATE_INVALID", "error", "Template must be a .docx file", str(template))
+    try:
+        with ZipFile(template) as package:
+            if "word/document.xml" not in package.namelist():
+                return diagnostic("TEMPLATE_INVALID", "error", "Template is not a valid Word document",
+                                  str(template))
+    except (OSError, BadZipFile):
+        return diagnostic("TEMPLATE_INVALID", "error", "Template is not a valid DOCX archive", str(template))
+    return None
 
 
 def _source_files(project: PbipProject) -> list[Path]:

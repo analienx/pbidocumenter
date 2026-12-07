@@ -72,9 +72,11 @@ Without `--json`, results are laid out for people: a badge per project (`NEW`, `
 
 Scripts and agents should use `--json`, which is unchanged and has no styling.
 
-### Logo
+### Word template and logo
 
-The page header's logo cell shows a neutral built-in mark by default. To use your own, either pass `--logo company.png` or save the file as `logo.png` (also `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tif`, `.tiff`) in the working folder or its `Templates` folder; it is then used on every run without an option. Order: `--logo`, then `logo.*` in the working folder, then in `Templates`. Export a PNG with a transparent or white background, at least 600 px wide; it is scaled to fit about 1.85 x 0.48 in, keeping its proportions. SVG is not supported. A corrupt or unsupported file stops the run with `LOGO_INVALID` before anything is written. A template that already has its own logo (no "ORG logo" placeholder) is left as it is unless a logo is supplied. Changing the logo counts as a changed setting, so the next run writes a new version.
+The built-in Word template ships inside the package, so a `pip` or `pipx` install produces the same document as the executable: page header, logo cell and revision boxes included. To use your own, pass `--template my.docx`, or save it as `Design Specification Template.docx` in the working folder or its `Templates` folder. Order: `--template`, then the working folder, then `Templates`, then the built-in one. A missing or unreadable template stops the run with `TEMPLATE_NOT_FOUND` or `TEMPLATE_INVALID` before anything is written.
+
+The page header's logo cell shows a neutral built-in mark by default. To use your own, either pass `--logo company.png` or save the file as `logo.png` (also `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tif`, `.tiff`, in any capitalisation) in the working folder or its `Templates` folder; it is then used on every run without an option. Order: `--logo`, then `logo.*` in the working folder, then in `Templates`. Export a PNG with a transparent or white background, at least 600 px wide; it is scaled to fit about 1.85 x 0.48 in, keeping its proportions. SVG is not supported. A corrupt or unsupported file stops the run with `LOGO_INVALID` before anything is written. A template that already has its own logo (no "ORG logo" placeholder) is left as it is unless a logo is supplied. Changing the logo counts as a changed setting, so the next run writes a new version.
 
 ## Stable machine-readable output
 
@@ -187,4 +189,4 @@ When source and generation settings (mode, template, logo) are unchanged, nothin
 
 Diagnostics: `PREDECESSOR_AMBIGUOUS`, `PREDECESSOR_IDENTITY_MISMATCH`, `PREDECESSOR_METADATA_UNSUPPORTED`, `PREDECESSOR_UNREADABLE`, `PREDECESSOR_CHANGED` (the previous file was saved during generation), `PREDECESSOR_TRACKED_CHANGES` (accept or reject tracked changes first), `VERSION_INVALID`, `VERSION_NOT_INCREASING`, `VERSION_REQUIRED`, `OUTPUT_EDITED`, `SOURCE_UNCHANGED`.
 
-**Known limits.** Owner fields are found by their generated headings and row labels: a field whose heading or label the owner renamed is reported as not found rather than guessed. Numbered lists continue the destination list numbering. Edits to native diagrams and to generated tables are reported, not merged. Unsaved edits in an open Word window cannot be seen; close Word first.
+**Known limits.** Edits to native diagrams and to generated tables are reported, not merged. A heading the owner renamed inside generated technical content cannot be told from one they added, so a section typed there is reported in `unrecognised_sections` instead of being moved. Unsaved edits in an open Word window cannot be seen; close Word first.

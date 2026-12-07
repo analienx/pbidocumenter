@@ -15,11 +15,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from pbip_documenter.cli_artifacts import file_sha256
+from pbip_documenter.cli_validation import logo_problem, template_problem
 from pbip_documenter.config import VERSION
 from pbip_documenter.continuity import package
 from pbip_documenter.continuity.plan import ContinuityError, check_replaceable, make_plan
 from pbip_documenter.dependencies import augmentation_enabled
-from pbip_documenter.docx_render.template import LOGO_SUFFIXES
+from pbip_documenter.docx_render.template import ASSETS, LOGO_SUFFIXES
 from pbip_documenter.services.document_service import build_doc
 from pbip_documenter.ui import Console, plural
 
@@ -46,8 +47,13 @@ except ImportError:
     sys.exit(1)
 
 
+def _search_bases() -> list[Path]:
+    """Where a template or logo is looked for, nearest first; ASSETS is what the package itself ships."""
+    return [Path.cwd(), Path.cwd() / "Templates", BUNDLE_DIR, BUNDLE_DIR / "Templates", ASSETS]
+
+
 def find_template(explicit: typing.Any = None) -> str | None:
-    """The explicit template, else the first bundled default template."""
+    """The explicit template, else one left in the working folder, else the built-in one."""
     if explicit:
         return str(explicit)
     for name in [
@@ -55,7 +61,7 @@ def find_template(explicit: typing.Any = None) -> str | None:
         "Design_Specification_Roman_Template.docx",
         "Design_Specification.docx",
     ]:
-        for base in [BUNDLE_DIR, BUNDLE_DIR / "Templates"]:
+        for base in _search_bases():
             candidate = base / name
             if candidate.is_file():
                 return str(candidate)
@@ -65,15 +71,20 @@ def find_template(explicit: typing.Any = None) -> str | None:
 def find_logo(explicit: typing.Any = None) -> str | None:
     """The explicit logo, else a ``logo.png`` (or .jpg ...) left in the working folder or ``Templates``.
 
-    None means the built-in mark. Names are tried in a fixed order so the same folder always gives the same logo.
+    None means the built-in mark. Names are tried in a fixed order so the same folder always gives the same logo,
+    and the name is matched however it is capitalised, as Windows would.
     """
     if explicit:
         return str(explicit)
-    for base in [Path.cwd(), Path.cwd() / "Templates", BUNDLE_DIR, BUNDLE_DIR / "Templates"]:
-        for suffix in LOGO_SUFFIXES:
-            candidate = base / f"logo{suffix}"
-            if candidate.is_file():
-                return str(candidate)
+    wanted = {f"logo{suffix}": index for index, suffix in enumerate(LOGO_SUFFIXES)}
+    for folder in _search_bases():
+        try:
+            found = sorted(((wanted[p.name.lower()], p) for p in folder.iterdir()
+                            if p.is_file() and p.name.lower() in wanted), key=lambda pair: (pair[0], pair[1].name))
+        except OSError:
+            continue
+        if found:
+            return str(found[0][1])
     return None
 
 
@@ -120,10 +131,20 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     started = time.perf_counter()
     con = Console.stdout()
     con.banner(VERSION)
+    # Both CLIs refuse the same templates and logos, so a direct run cannot crash mid-build on a file the
+    # planner would have rejected.
+    checks = [("--template", template_problem(Path(template_path))) if args.template and template_path else None,
+              ("--logo", logo_problem(Path(logo_path))) if logo_path else None]
+    for argument, problem in [c for c in checks if c]:
+        if problem:
+            con.error(f"ERROR [{problem['code']}]: {problem['message']} ({argument})")
+            return 2
     if not (template_path and os.path.isfile(template_path)):
         template_path = None
     if logo_path:
-        logo_note = Path(logo_path).name + ("" if args.logo else "  (found in the working folder)")
+        where = Path(logo_path).parent.resolve()
+        source = "" if args.logo else f"  (found in {'this folder' if where == Path.cwd() else where})"
+        logo_note = Path(logo_path).name + source
     else:
         logo_note = "built-in mark  (your own: --logo file, or save logo.png in this folder)"
     con.facts(
@@ -139,7 +160,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     con.line()
 
     if not REPORTS_DIR.is_dir():
-        con.error(f"ERROR: Reports folder not found at {REPORTS_DIR}")
+        con.error(f"ERROR [PATH_NOT_FOUND]: Reports folder not found at {REPORTS_DIR}")
         return 2
 
     def _is_component_folder(d: Path) -> typing.Any:
@@ -161,7 +182,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         else [d for d in sorted(REPORTS_DIR.iterdir()) if d.is_dir() and not _is_component_folder(d)]
     )
     if not projects:
-        con.error(f"ERROR: No PBIP projects found in {REPORTS_DIR}")
+        con.error(f"ERROR [NO_PROJECTS]: No PBIP projects found in {REPORTS_DIR}")
         return 2
 
     valid_projects = []
@@ -175,11 +196,13 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     # Never replace a user-supplied Word template with generated output.
     # Regular reruns to the same output DOCX remain supported.
     if args.output and template_path and Path(args.output).expanduser().resolve() == Path(template_path).resolve():
-        con.error("ERROR: --output must not overwrite the Word template specified by --template.")
+        con.error("ERROR [TEMPLATE_OUTPUT_COLLISION]: --output must not overwrite the Word template "
+                  "specified by --template.")
         return 2
 
     if args.output and len(valid_projects) > 1:
-        con.error("ERROR: --output is a single DOCX filename, but multiple valid projects were found.")
+        con.error("ERROR [MULTIPLE_PROJECTS]: --output is a single DOCX filename, but multiple valid "
+                  "projects were found.")
         print("Run once per project with --output, or omit --output to generate separate files.")
         return 2
 
@@ -195,7 +218,8 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         if extraction_errors:
             for warning in extraction_errors:
                 print(f"  {warning}")
-            con.error("  ERROR: Invalid PBIR source definitions; refusing an incomplete specification.")
+            con.error("  ERROR [PBIR_INVALID]: Invalid PBIR source definitions; refusing an incomplete "
+                      "specification.")
             extraction_failures += 1
             continue
         augmentation = None
@@ -247,7 +271,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
 
         op.parent.mkdir(parents=True, exist_ok=True)
         if args.no_overwrite and op.exists():
-            con.error(f"ERROR: Output already exists (no-overwrite enabled): {op}")
+            con.error(f"ERROR [OUTPUT_EXISTS]: Output already exists (no-overwrite enabled): {op}")
             return 2
         # Save into the destination directory and publish atomically. Failed
         # generation must not replace the previously valid specification.
@@ -268,7 +292,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                 from pbip_documenter.cli_validation import source_fingerprint
 
                 if source_fingerprint(proj) != args.expect_source_sha256:
-                    con.error(f"ERROR: Project source changed during generation: {proj.name}")
+                    con.error(f"ERROR [SOURCE_CHANGED]: Project source changed during generation: {proj.name}")
                     return 3
             if not stamped:  # checked last so a changed source or predecessor is reported first
                 con.error(f"ERROR [STAMP_FAILED]: Could not embed continuity data in {op.name}")
@@ -279,7 +303,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                 try:
                     os.link(temporary_path, op)
                 except FileExistsError:
-                    con.error(f"ERROR: Output was created during generation: {op}")
+                    con.error(f"ERROR [OUTPUT_EXISTS]: Output was created during generation: {op}")
                     return 2
             else:
                 os.replace(temporary_path, op)
@@ -293,10 +317,11 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                  + con.paint(f"  ({op.stat().st_size / 1024:,.0f} KB)", "dim") + "\n")
 
     if not generated:
-        con.error(f"ERROR: No valid PBIP projects found in {REPORTS_DIR}")
+        con.error(f"ERROR [NO_PROJECTS]: No valid PBIP projects found in {REPORTS_DIR}")
         return 2
     if extraction_failures:
-        con.error(f"ERROR: {extraction_failures} project(s) contained malformed PBIR source definitions.")
+        con.error(f"ERROR [PBIR_INVALID]: {extraction_failures} project(s) contained malformed PBIR source "
+                  "definitions.")
         return 3
     con.line(f"  {con.paint(con.glyph('ok'), 'green')} {con.paint('Done', 'bold')}   "
              f"{plural(generated, 'project')} {con.glyph('dot')} {time.perf_counter() - started:.1f} s")

@@ -158,3 +158,13 @@ def test_each_project_shows_its_own_path_when_one_is_up_to_date(
     assert re.search(r"Alpha\s+UP TO DATE", text) and re.search(r"Beta\s+UPDATED", text)
     assert text.index(paths[0]) > re.search(r"Beta\s+UPDATED", text).start()  # type: ignore[union-attr]
     assert text.index("Alpha") < text.index("Beta") and (dry_run != (out / "Beta" / paths[0].rsplit(os.sep, 1)[-1]).exists())
+
+
+def test_a_long_label_never_pushes_the_wrapped_reason_past_the_window() -> None:
+    """The review list aligns on the label column; a label longer than it must still wrap inside the window."""
+    con = Console(Terminal(), {})
+    assert con.width == 80
+    prefix = "      " + " 1  " + "1.5 Assumptions, dependencies and limitations" + "  "
+    lines = con.hang(prefix, len(prefix), "pages, tables changed since version 1.1 " * 3)
+    assert all(len(line) < 80 for line in lines), lines
+    assert lines[0].startswith("      ") and len(lines) > 1
