@@ -239,11 +239,13 @@ def inherit_from(prev: Previous, now: dict[str, str], extra_defaults: dict[str, 
         if f.reset:
             decisions[f.key] = Decision(f.key, "reset")
             continue
-        places = [p for p in f.places if meta is None or not p.legacy]
-        targets = [t for t in (locate(found, p) for p in places) if t is not None]
+        # Legacy places are a fallback for documents that predate a field; never an addition to a current one.
+        targets = [t for t in (locate(found, p) for p in f.places if not p.legacy) if t is not None]
+        if not targets and meta is None:
+            targets = [t for t in (locate(found, p) for p in f.places if p.legacy) if t is not None]
         if not targets:
             decisions[f.key] = Decision(f.key, "missing")
-            if meta is None or f.key in stored:
+            if (meta is None and not f.introduced) or f.key in stored:
                 missing.append(_label(f))
             continue
         humans = []
@@ -263,6 +265,11 @@ def inherit_from(prev: Previous, now: dict[str, str], extra_defaults: dict[str, 
             decisions[f.key] = Decision(f.key, "default")
             continue
         chosen = humans[0]
+        record = stored.get(f.key)
+        if len(humans) > 1 and isinstance(record, dict):
+            # Several places hold owner text: the one edited since generation is the newest.
+            edited = [t for t in humans if package.sha256_text(content_text(t.items)) != record.get("written")]
+            chosen = (edited or humans)[0]
         decision = Decision(f.key, "carry", chosen.items)
         changed = [g for g in f.groups if g in old_groups and old_groups[g] != now.get(g)]
         if has_marker(chosen.items):

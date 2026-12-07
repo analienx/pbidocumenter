@@ -81,6 +81,8 @@ pbip-documenter "/path/to/YourProject" --mode full --output design-specification
 
 That's it: open the editable `design-specification.docx` in Word. Prefer a shorter document? Omit `--mode full`. Prefer multiple projects? Omit `--output`; each valid project gets its own Word file under `Exported Documents/` in your working directory.
 
+**Next release?** Run the same command again. Owner-maintained Word content (owners, purpose, scope, refresh schedule, support details) is carried into the next document version, technical sections are regenerated from the PBIP, and anything that may need the owner's attention is marked with a `[REVIEW: ...]` line. The previous document is never modified, and an edited document is never overwritten. See [Living documentation](docs/CLI.md#living-documentation-version-continuity).
+
 **Trying the sample?** Clone this repository and substitute `examples/contoso-retail` for the project path. The sample PBIP is in the Git checkout, **not installed by pipx**. [Full CLI reference](docs/CLI.md).
 
 > **Distribution:** Install directly from GitHub as shown above. A PyPI package for this project has not been verified, so this README does not claim a published PyPI release. The [permanent samples](docs/samples/README.md) were generated from a specifically recorded commit, and output may evolve on `main`.

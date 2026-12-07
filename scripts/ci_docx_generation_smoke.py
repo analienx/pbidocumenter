@@ -83,6 +83,7 @@ def main() -> None:
                     mode,
                     "--output",
                     str(output),
+                    "--fresh",  # both modes are independent v1.0 showcase documents
                 ],
                 cwd=workdir,
                 capture_output=True,

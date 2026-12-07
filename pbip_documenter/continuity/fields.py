@@ -6,6 +6,7 @@ documents produced by this version and by earlier versions.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -15,6 +16,8 @@ from docx.oxml.ns import qn
 from pbip_documenter.continuity.package import sha256_text
 
 MARKER = "[REVIEW:"
+SCOPE_DEFAULT = "[SUGGESTED] Describe the business capabilities this solution covers, maintained by the document owner."
+SUPPORT_CUSTOM_DEFAULT = "[SUGGESTED] Add procedures specific to your organisation; they are carried into later versions."
 W_P, W_TBL, W_TR, W_TC, W_SDT, W_T = (qn(t) for t in ("w:p", "w:tbl", "w:tr", "w:tc", "w:sdt", "w:t"))
 _TRACKED = tuple(qn(t) for t in ("w:ins", "w:del", "w:moveFrom", "w:moveTo"))
 
@@ -34,6 +37,7 @@ class Field:
     groups: tuple[str, ...] = ()  # source groups whose change should prompt an owner review
     reset: bool = False  # release-specific: never inherited
     defaults: tuple[str, ...] = ()  # regexes matching the untouched text of older documents
+    introduced: bool = False  # did not exist in documents written before continuity
 
 
 def _row(scope: str, label: str) -> Place:
@@ -56,7 +60,7 @@ FIELDS: tuple[Field, ...] = (
           defaults=(r"\[SUGGESTED\] List user groups, the pages they use, and decisions they make\.",)),
     Field("scope", (Place("block", "Business scope"), Place("block", "1.3 In scope", legacy=True)),
           groups=("pages", "tables"),
-          defaults=(r"\[SUGGESTED\] \d+ pages? — .* \d+ tables, \d+ measures\. Data from \d+ source\(s\)\.",)),
+          defaults=(re.escape(SCOPE_DEFAULT), r"\[SUGGESTED\] \d+ pages? — .* \d+ tables, \d+ measures\. Data from \d+ source\(s\)\.",)),
     Field("out_of_scope", (Place("block", "1.4 Out of scope"),), groups=("pages", "tables"),
           defaults=(r"\[SUGGESTED\] Confirm out-of-scope capabilities, excluded user scenarios, refresh SLAs, "
                     r"and integration limits with the report owner\. "
@@ -80,7 +84,8 @@ FIELDS: tuple[Field, ...] = (
           defaults=(TBC + r" Backlog / demand record\n" + TBC + r" Support runbook / access document",)),
     Field("support.technical_owner", (_row(SUP, "Technical Owner"),), defaults=(TBC,)),
     Field("support.queue", (_row(SUP, "Support Queue"),), defaults=(TBC,)),
-    Field("support.custom", (Place("block", "Organisation-specific support scenarios"),)),
+    Field("support.custom", (Place("block", "Organisation-specific support scenarios"),),
+          defaults=(re.escape(SUPPORT_CUSTOM_DEFAULT),), introduced=True),
     Field("maintenance", (Place("block", "4.3 Manual maintenance activities"),), groups=("data_sources",),
           defaults=(r"\[SUGGESTED\] Update region mapping file when new company codes are added\n\[SUGGESTED\] "
                     r"Provision workspace/app access for new users via Entra ID groups",)),

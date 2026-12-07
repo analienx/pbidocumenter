@@ -31,7 +31,7 @@ Run the four core commands:
 
 A project path may identify one PBIP project or a directory of projects. When an explicit single output filename is supplied, exactly one project must be selected. Without an explicit output, documents go under the working directory's **Exported Documents / ProjectName** tree.
 
-Generation is read-only to PBIP source files, rejects nonexistent explicit templates and logos, and atomically replaces finished DOCX files. Saved diagrams are native Word DrawingML objects, not flattened screenshots.
+Generation is read-only to PBIP source files, rejects nonexistent explicit templates and logos, and publishes finished DOCX files atomically. A regeneration writes the next document version beside the previous one (see [Living documentation](#living-documentation-version-continuity)); an edited or non-generated output file is never replaced. Saved diagrams are native Word DrawingML objects, not flattened screenshots.
 
 ## Preview, generate, verify
 

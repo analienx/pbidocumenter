@@ -19,6 +19,7 @@ from pbip_documenter.analysis.lineage import insert_lineage_diagram
 from pbip_documenter.analysis.observations import generate_observations
 from pbip_documenter.analysis.schema import insert_star_schema
 from pbip_documenter.config import _SCHEMA_LANDSCAPE_MARGIN_CM, FONT, C
+from pbip_documenter.continuity.fields import SCOPE_DEFAULT, SUPPORT_CUSTOM_DEFAULT
 from pbip_documenter.continuity.plan import Context
 from pbip_documenter.docx_render.navigation import add_navigation, bookmark_navigation_targets
 from pbip_documenter.docx_render.pagination import (
@@ -991,7 +992,7 @@ def build_doc(
         f"{len(tables)} tables, {total_m} measures. Data from {len(set(sm.get('data_sources', [])))} source(s).",
     )
     h3(doc, "Business scope")
-    suggested(doc, "Describe the business capabilities this solution covers, maintained by the document owner.")
+    suggested(doc, SCOPE_DEFAULT.removeprefix("[SUGGESTED] "))
     h2(doc, "1.4 Out of scope")
     # PBIP metadata does not establish business exclusions or deployment SLAs.
     # In particular, generic exclusions can contradict model facts such as a
@@ -1826,7 +1827,7 @@ def build_doc(
         )
     data_table(doc, ["Scenario", "Likely Cause", "Resolution"], scenarios, [2200, 3800, 4034], compact=True)
     h3(doc, "Organisation-specific support scenarios")
-    suggested(doc, "Add procedures specific to your organisation; they are carried into later versions.")
+    suggested(doc, SUPPORT_CUSTOM_DEFAULT.removeprefix("[SUGGESTED] "))
 
     h2(doc, "4.3 Manual maintenance activities")
     suggested_bullet(doc, "Update region mapping file when new company codes are added")

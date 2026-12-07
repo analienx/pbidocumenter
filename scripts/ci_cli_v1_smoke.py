@@ -84,10 +84,18 @@ def main() -> None:
         assert manifest["document_sha256"] == result["artifacts"][0]["document_sha256"]
         assert manifest["source_sha256"] == result["projects"][0]["source_sha256"]
         assert len(manifest["document_sha256"]) == 64
-        code, replay = run(
+        # Unchanged source and settings: already current, nothing is rewritten.
+        code, current = run(
             executable, root, "generate", str(EXAMPLE),
             "--mode", "default", "--strict", "--output", str(destination),
             "--manifest", "--no-overwrite",
+        )
+        assert code == 0 and current["outputs"] == [] and current["continuity"][0]["status"] == "current"
+        assert any(d["code"] == "SOURCE_UNCHANGED" for d in current["diagnostics"])
+        code, replay = run(
+            executable, root, "generate", str(EXAMPLE),
+            "--mode", "default", "--strict", "--output", str(destination),
+            "--manifest", "--no-overwrite", "--force",
         )
         assert code == 2
         assert any(d["code"] == "OUTPUT_EXISTS" for d in replay["diagnostics"])

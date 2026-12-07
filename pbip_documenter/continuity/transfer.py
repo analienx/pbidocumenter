@@ -11,6 +11,7 @@ import copy
 import io
 from typing import Any
 
+from docx.image.image import Image
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 
@@ -43,8 +44,14 @@ def _unsupported_reason(item: Any, src: Any) -> str | None:
             if rid not in rels:
                 return "content with a missing relationship"
             rel = rels[rid]
-            if not rel.is_external and not rel.reltype.endswith("/image"):
+            if rel.is_external:
+                continue
+            if not rel.reltype.endswith("/image"):
                 return "chart or embedded part"
+            try:
+                Image.from_blob(rel.target_part.blob)  # EMF, WMF and SVG cannot be re-embedded
+            except Exception:
+                return "image in an unsupported format"
     return None
 
 
