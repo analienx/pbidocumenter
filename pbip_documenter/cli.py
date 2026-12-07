@@ -240,9 +240,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         os.close(fd)
         try:
             doc.save(temporary_path)
-            if not package.stamp(Path(temporary_path), plan.meta(ctx)):
-                print(f"ERROR [STAMP_FAILED]: Could not embed continuity data in {op.name}")
-                return 5
+            stamped = package.stamp(Path(temporary_path), plan.meta(ctx))
             if plan.previous and file_sha256(plan.previous.path) != plan.previous.sha256:
                 print(f"ERROR [PREDECESSOR_CHANGED]: Previous document changed during generation: {proj.name}")
                 return 3
@@ -257,6 +255,9 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                 if source_fingerprint(proj) != args.expect_source_sha256:
                     print(f"ERROR: Project source changed during generation: {proj.name}")
                     return 3
+            if not stamped:  # checked last so a changed source or predecessor is reported first
+                print(f"ERROR [STAMP_FAILED]: Could not embed continuity data in {op.name}")
+                return 5
             if args.no_overwrite:
                 # Atomic no-clobber publish on the same filesystem. The hard
                 # link fails if another process created the output meanwhile.
