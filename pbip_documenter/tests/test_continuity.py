@@ -663,10 +663,10 @@ def test_text_output_lists_what_needs_review_and_what_to_do(
     add_table(project, "Budget")
     assert bootstrap.main(["generate", str(project), "--output-dir", str(out)]) == 0
     text = capsys.readouterr().out
-    assert "version 1.0 -> 1.1" in text and "Carried forward : 2 owner area(s)" in text
-    assert "To review (1):" in text and "- Business scope: tables changed since version 1.0" in text
-    assert "delete the line once confirmed" in text
-    text.encode("ascii")  # safe on any Windows console code page
+    assert "UPDATED" in text and "v1.0" in text and "v1.1" in text and "Carried forward   2 owner areas" in text
+    assert "To review (1)" in text and "Business scope  tables changed since version 1.0" in text
+    assert "delete the line once confirmed" in text and "1 to review" in text
+    assert chr(27) not in text  # captured output carries no colour codes
 
 
 def test_text_output_for_a_recovered_document_says_so(
@@ -678,7 +678,7 @@ def test_text_output_for_a_recovered_document_says_so(
     edit(old, old, {PURPOSE: ["Owner purpose written in Word."]})
     assert bootstrap.main(["generate", str(project), "--output-dir", str(tmp_path / "out")]) == 0
     text = capsys.readouterr().out
-    assert "Recovered from a document without continuity data" in text and "- 1.1 Purpose:" in text
+    assert "Recovered from a document without continuity data" in text and "1.1 Purpose" in text
 
 
 def _retitle(paragraph: Any, text: str) -> None:

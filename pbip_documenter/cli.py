@@ -9,6 +9,7 @@ import argparse
 import os
 import sys
 import tempfile
+import time
 import typing
 from collections.abc import Sequence
 from pathlib import Path
@@ -20,6 +21,7 @@ from pbip_documenter.continuity.plan import ContinuityError, check_replaceable, 
 from pbip_documenter.dependencies import augmentation_enabled
 from pbip_documenter.docx_render.template import LOGO_SUFFIXES
 from pbip_documenter.services.document_service import build_doc
+from pbip_documenter.ui import Console, plural
 
 
 def _get_bundle_dir() -> typing.Any:
@@ -31,21 +33,6 @@ def _get_bundle_dir() -> typing.Any:
 
 
 BUNDLE_DIR = _get_bundle_dir()
-
-
-def _print_banner() -> typing.Any:
-    ver = VERSION
-    banner = rf"""
-     ██████╗ ██████╗ ██╗██████╗
-     ██╔══██╗██╔══██╗██║██╔══██╗
-     ██████╔╝██████╔╝██║██████╔╝
-     ██╔═══╝ ██╔══██╗██║██╔═══╝
-     ██║     ██████╔╝██║██║
-     ╚═╝     ╚═════╝ ╚═╝╚═╝
-    Power BI Design Spec Generator  v{ver}
-    ───────────── ⚡ ─────────────
-"""
-    print(banner)
 
 
 # Import from copiloter (sibling script, or bundled via PyInstaller)
@@ -130,21 +117,29 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     template_path = find_template(args.template)
     logo_path = find_logo(args.logo)
 
-    _print_banner()
-
-    if template_path and os.path.isfile(template_path):
-        print(f"Template: {template_path}")
-    else:
-        print("No template found - building from scratch")
+    started = time.perf_counter()
+    con = Console.stdout()
+    con.banner(VERSION)
+    if not (template_path and os.path.isfile(template_path)):
         template_path = None
-    print(f"Logo: {logo_path}" if logo_path else "Logo: built-in (use --logo, or save logo.png next to Reports)")
-
-    print(f"documenter.py v{VERSION} (mode: {args.mode})")
-    print(f"Using copiloter.py v{COP_VER}")
-    print(f"Reports: {REPORTS_DIR}\n")
+    if logo_path:
+        logo_note = Path(logo_path).name + ("" if args.logo else "  (found in the working folder)")
+    else:
+        logo_note = "built-in mark  (your own: --logo file, or save logo.png in this folder)"
+    con.facts(
+        [
+            ("Template", Path(template_path).name if template_path else "none (building from scratch)"),
+            ("Logo", logo_note),
+            ("Mode", args.mode),
+            ("Reports", str(REPORTS_DIR)),
+            ("Versions", con.paint(f"documenter {VERSION} + copiloter {COP_VER}", "dim")),
+        ],
+        indent=2,
+    )
+    con.line()
 
     if not REPORTS_DIR.is_dir():
-        print(f"ERROR: Reports folder not found at {REPORTS_DIR}")
+        con.error(f"ERROR: Reports folder not found at {REPORTS_DIR}")
         return 2
 
     def _is_component_folder(d: Path) -> typing.Any:
@@ -166,7 +161,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         else [d for d in sorted(REPORTS_DIR.iterdir()) if d.is_dir() and not _is_component_folder(d)]
     )
     if not projects:
-        print(f"ERROR: No PBIP projects found in {REPORTS_DIR}")
+        con.error(f"ERROR: No PBIP projects found in {REPORTS_DIR}")
         return 2
 
     valid_projects = []
@@ -175,23 +170,23 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         if proj.is_valid:
             valid_projects.append(proj)
         else:
-            print(f"  SKIP: {proj.name}")
+            con.line("  " + con.paint("skipped", "dim") + f" {proj.name}")
 
     # Never replace a user-supplied Word template with generated output.
     # Regular reruns to the same output DOCX remain supported.
     if args.output and template_path and Path(args.output).expanduser().resolve() == Path(template_path).resolve():
-        print("ERROR: --output must not overwrite the Word template specified by --template.")
+        con.error("ERROR: --output must not overwrite the Word template specified by --template.")
         return 2
 
     if args.output and len(valid_projects) > 1:
-        print("ERROR: --output is a single DOCX filename, but multiple valid projects were found.")
+        con.error("ERROR: --output is a single DOCX filename, but multiple valid projects were found.")
         print("Run once per project with --output, or omit --output to generate separate files.")
         return 2
 
     generated = 0
     extraction_failures = 0
     for proj in valid_projects:
-        print(f"  Extracting: {proj.name}")
+        con.line("  " + con.paint(proj.name, "bold"))
         summary = build_project_summary(proj)
         extraction_errors = [
             warning for warning in (summary.get("report") or {}).get("warnings", [])
@@ -200,7 +195,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         if extraction_errors:
             for warning in extraction_errors:
                 print(f"  {warning}")
-            print("  ERROR: Invalid PBIR source definitions; refusing an incomplete specification.")
+            con.error("  ERROR: Invalid PBIR source definitions; refusing an incomplete specification.")
             extraction_failures += 1
             continue
         augmentation = None
@@ -209,7 +204,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
             from pbip_documenter.augmentation.service import build_augmentation_bundle
 
             augmentation = build_augmentation_bundle(summary)
-        print(f"  Completeness: {summary.get('completeness', {}).get('score', '?')}")
+        con.line("    " + con.paint("Completeness", "dim") + f"   {summary.get('completeness', {}).get('score', '?')}")
 
         explicit = Path(args.output) if args.output else None
         from pbip_documenter.cli_validation import source_fingerprint
@@ -227,30 +222,32 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                 if blocked:
                     raise blocked
         except ContinuityError as error:
-            print(f"  ERROR [{error.code}]: {error.message}")
+            con.error(f"  ERROR [{error.code}]: {error.message}")
             return 2
         op = plan.output
         if plan.status == "current":
-            print(f"  Documentation is already current (version {plan.version}): {op}\n")
+            con.line(f"    {con.paint(con.glyph('ok'), 'green')} Already up to date (version {plan.version})")
+            con.line("    " + con.paint(str(op), "dim") + "\n")
             generated += 1
             continue
         if args.expect_previous_sha256 and (plan.previous is None or plan.previous.sha256 != args.expect_previous_sha256):
-            print(f"  ERROR [PREDECESSOR_CHANGED]: Previous document changed before generation: {proj.name}")
+            con.error(f"  ERROR [PREDECESSOR_CHANGED]: Previous document changed before generation: {proj.name}")
             return 3
         if plan.previous:
-            print(f"  Continuing from version {plan.previous.version} -> {plan.version}: {plan.previous.path.name}")
-        print(f"  Building {args.mode} document...")
+            con.line(f"    Continuing from version {plan.previous.version} {con.glyph('arrow')} {plan.version}"
+                     + con.paint(f"  ({plan.previous.path.name})", "dim"))
+        con.line(f"    Building the {args.mode} document...")
 
         ctx = plan.context()
         doc = build_doc(summary, args.mode, logo_path, template_path, augmentation=augmentation, continuity=ctx)
-        if plan.inherit:
-            counts = plan.report()["contributions"]
-            print(f"  Carried {counts['carried']} owner contribution(s); {counts['needs_review']} need review; "
-                  f"{counts['not_carried']} not carried")
+        counts = plan.report()["contributions"] if plan.inherit else None
+        if counts and (counts["carried"] or counts["needs_review"] or counts["not_carried"]):
+            con.line(f"    Carried {plural(counts['carried'], 'owner contribution')} {con.glyph('dot')} "
+                     f"{counts['needs_review']} to review {con.glyph('dot')} {counts['not_carried']} not carried")
 
         op.parent.mkdir(parents=True, exist_ok=True)
         if args.no_overwrite and op.exists():
-            print(f"ERROR: Output already exists (no-overwrite enabled): {op}")
+            con.error(f"ERROR: Output already exists (no-overwrite enabled): {op}")
             return 2
         # Save into the destination directory and publish atomically. Failed
         # generation must not replace the previously valid specification.
@@ -260,10 +257,10 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
             doc.save(temporary_path)
             stamped = package.stamp(Path(temporary_path), plan.meta(ctx))
             if plan.previous and file_sha256(plan.previous.path) != plan.previous.sha256:
-                print(f"ERROR [PREDECESSOR_CHANGED]: Previous document changed during generation: {proj.name}")
+                con.error(f"ERROR [PREDECESSOR_CHANGED]: Previous document changed during generation: {proj.name}")
                 return 3
             if not args.no_overwrite and check_replaceable(op, no_overwrite=False):
-                print(f"ERROR [OUTPUT_EDITED]: Output was edited during generation: {op}")
+                con.error(f"ERROR [OUTPUT_EDITED]: Output was edited during generation: {op}")
                 return 2
             if args.expect_source_sha256:
                 # Detect edits made while Word was being assembled, BEFORE
@@ -271,10 +268,10 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                 from pbip_documenter.cli_validation import source_fingerprint
 
                 if source_fingerprint(proj) != args.expect_source_sha256:
-                    print(f"ERROR: Project source changed during generation: {proj.name}")
+                    con.error(f"ERROR: Project source changed during generation: {proj.name}")
                     return 3
             if not stamped:  # checked last so a changed source or predecessor is reported first
-                print(f"ERROR [STAMP_FAILED]: Could not embed continuity data in {op.name}")
+                con.error(f"ERROR [STAMP_FAILED]: Could not embed continuity data in {op.name}")
                 return 5
             if args.no_overwrite:
                 # Atomic no-clobber publish on the same filesystem. The hard
@@ -282,25 +279,27 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                 try:
                     os.link(temporary_path, op)
                 except FileExistsError:
-                    print(f"ERROR: Output was created during generation: {op}")
+                    con.error(f"ERROR: Output was created during generation: {op}")
                     return 2
             else:
                 os.replace(temporary_path, op)
         except PermissionError:
-            print(f"ERROR [OUTPUT_LOCKED]: Cannot write {op}; close it in Word or choose another --output")
+            con.error(f"ERROR [OUTPUT_LOCKED]: Cannot write {op}; close it in Word or choose another --output")
             return 2
         finally:
             Path(temporary_path).unlink(missing_ok=True)
         generated += 1
-        print(f"  [OK] {op} ({op.stat().st_size:,} bytes)\n")
+        con.line(f"    {con.paint(con.glyph('ok'), 'green')} Saved  {op}"
+                 + con.paint(f"  ({op.stat().st_size / 1024:,.0f} KB)", "dim") + "\n")
 
     if not generated:
-        print(f"ERROR: No valid PBIP projects found in {REPORTS_DIR}")
+        con.error(f"ERROR: No valid PBIP projects found in {REPORTS_DIR}")
         return 2
     if extraction_failures:
-        print(f"ERROR: {extraction_failures} project(s) contained malformed PBIR source definitions.")
+        con.error(f"ERROR: {extraction_failures} project(s) contained malformed PBIR source definitions.")
         return 3
-    print("Done.")
+    con.line(f"  {con.paint(con.glyph('ok'), 'green')} {con.paint('Done', 'bold')}   "
+             f"{plural(generated, 'project')} {con.glyph('dot')} {time.perf_counter() - started:.1f} s")
     return 0
 
 

@@ -12,6 +12,7 @@ import io
 import json
 import re
 import sys
+import time
 import traceback
 from collections.abc import Sequence
 from importlib import metadata
@@ -28,6 +29,7 @@ from pbip_documenter.config import VERSION
 from pbip_documenter.continuity import package as continuity_package
 from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan, open_in_word
 from pbip_documenter.docx_render.template import LOGO_SUFFIXES
+from pbip_documenter.ui import Console, plural
 
 COMMANDS = {"generate", "validate", "inspect", "doctor"}
 EXIT_OK = 0
@@ -108,77 +110,142 @@ def _discover(raw: str | None) -> tuple[list[PbipProject], list[dict[str, str]]]
     return valid, []
 
 
-def _print_continuity(item: dict[str, Any]) -> None:
-    """What moved, what needs the owner, and what was left behind: plain ASCII so any console shows it."""
+_T0 = time.perf_counter()  # reset when a command starts; the footer reports the time since
+_SEVERITY = {"error": "red", "warning": "yellow", "info": "dim"}
+
+
+def _print_continuity(con: Console, item: dict[str, Any]) -> None:
+    """What moved, what needs the owner, and what was left behind."""
     counts = item["contributions"]
-    print(f"  {item['project']}: version {item['previous_version']} -> {item['output_version']}")
     if item.get("legacy_import"):
-        print("    Recovered from a document without continuity data; every carried item is marked for review.")
-    carried = f"{counts['carried']} owner area(s)"
+        con.line("    " + con.paint(
+            "Recovered from a document without continuity data; every carried item is marked for review.", "yellow"))
+    carried = plural(counts["carried"], "owner area")
     if item.get("owner_sections_carried"):
-        carried += f" and {item['owner_sections_carried']} owner-added section(s)"
-    print(f"    Carried forward : {carried}")
-    review = item.get("review_items", [])
-    if review:
-        print(f"    To review ({len(review)}):")
-        for entry in review[:12]:
-            print(f"      - {entry.get('label', entry['field'])}: {entry['reason']}")
-        if len(review) > 12:
-            print(f"      ... and {len(review) - 12} more (see the summary at the top of the document)")
-        print("    Next: open the new document in Word, check each red [REVIEW: ...] line, "
-              "then delete the line once confirmed.")
+        carried += f" and {plural(item['owner_sections_carried'], 'owner-added section')}"
+    rows = [("Carried forward", carried)] if counts["carried"] or item.get("owner_sections_carried") else []
     left = []
     if counts.get("not_carried"):
-        left.append(f"{counts['not_carried']} item(s) with unsupported content")
+        left.append(plural(counts["not_carried"], "item") + " with unsupported content")
     if item.get("unrecognised_sections"):
-        left.append(f"{item['unrecognised_sections']} section(s) typed inside generated content")
+        left.append(plural(item["unrecognised_sections"], "section") + " typed inside generated content")
     if item.get("not_located_fields"):
         left.append("not found in the previous document: " + ", ".join(item["not_located_fields"][:6]))
     if left:
-        print("    Not carried     : " + "; ".join(left))
+        rows.append(("Not carried", con.paint("; ".join(left), "yellow")))
     if item.get("edited_section_names"):
-        print("    Edited generated sections (regenerated from source; see the previous document): "
-              + ", ".join(item["edited_section_names"][:6]))
+        rows.append(("Edited sections", ", ".join(item["edited_section_names"][:6])
+                     + " (regenerated from source; your edits stay in the previous document)"))
+    con.facts(rows)
+    review = item.get("review_items", [])
+    if not review:
+        return
+    if rows:
+        con.line()
+    con.line("    " + con.paint(f"To review ({len(review)})", "bold", "yellow"))
+    shown = review[:12]
+    labels = [str(entry.get("label", entry["field"])) for entry in shown]
+    pad = min(max(len(label) for label in labels), 30)
+    for number, (entry, label) in enumerate(zip(shown, labels, strict=True), 1):
+        prefix = f"      {number:>2}  " + con.paint(label.ljust(pad), "bold") + "  "
+        for text in con.hang(prefix, 6 + 4 + pad + 2, entry["reason"]):
+            con.line(text)
+    if len(review) > 12:
+        con.line(f"      ... and {len(review) - 12} more (see the summary at the top of the document)")
+    con.line()
+    prefix = "    " + con.paint("Next", "dim") + "   "
+    for text in con.hang(prefix, 4 + 4 + 3, "Open the new document in Word, check each red [REVIEW: ...] line, "
+                         "then delete the line once confirmed."):
+        con.line(text)
+
+
+def _heading(con: Console, name: str, valid: bool, entry: dict[str, Any] | None, show_plan: bool) -> str:
+    mark = con.paint(con.glyph("ok" if valid else "fail"), "green" if valid else "red")
+    if entry is None or not show_plan:
+        state = con.paint("valid", "green") if valid else con.paint("invalid", "red")
+    elif entry["status"] == "initial":
+        state = con.paint("NEW", "bold", "green") + f"  v{entry['output_version']}"
+    elif entry["status"] == "continue":
+        state = (con.paint("UPDATED", "bold", "cyan")
+                 + f"  v{entry['previous_version']} {con.glyph('arrow')} v{entry['output_version']}")
+    else:
+        state = con.paint("UP TO DATE", "dim") + f"  v{entry['output_version']}"
+    return f"  {mark} " + con.paint(name, "bold") + "  " + state
+
+
+def _footer(con: Console, payload: dict[str, Any], elapsed: float) -> None:
+    ok = payload["exit_code"] == EXIT_OK
+    entries = payload.get("continuity", [])
+    bits = [plural(len(payload["projects"]), "project")] if payload.get("projects") else []
+    if ok and payload["command"] == "generate":
+        for status, word in (("initial", "new"), ("continue", "updated"), ("current", "up to date")):
+            count = sum(entry["status"] == status for entry in entries)
+            if count:
+                bits.append(f"{count} {word}")
+        review = sum(len(entry.get("review_items", [])) for entry in entries)
+        if review:
+            bits.append(con.paint(f"{review} to review", "yellow"))
+        if payload.get("dry_run"):
+            bits.append("dry run, no files written")
+    if payload["command"] == "doctor":
+        bits.append(plural(len(payload.get("checks", [])), "check"))
+    bits.append(f"{elapsed:.1f} s")
+    if ok:
+        head = con.paint(con.glyph("ok"), "green") + " " + con.paint("Done", "bold")
+    else:
+        failed = f"Failed (exit {payload['exit_code']})"
+        head = con.paint(con.glyph("fail"), "red") + " " + con.paint(failed, "bold", "red")
+    con.line()
+    con.line("  " + head + "   " + f" {con.glyph('dot')} ".join(bits))
+
+
+def _diagnostic_lines(con: Console, diag: dict[str, Any], indent: int) -> None:
+    label = f"{diag['severity'].upper()} [{diag['code']}]"
+    con.line(" " * indent + con.paint(label, _SEVERITY.get(diag["severity"], "bold")) + ": " + diag["message"])
+    if diag.get("hint"):
+        con.line(" " * (indent + 2) + con.paint("Next:", "dim") + " " + diag["hint"])
 
 
 def _format(payload: dict[str, Any], *, json_output: bool) -> None:
     if json_output:
         print(json.dumps(payload, ensure_ascii=True, sort_keys=True, separators=(",", ":")))
         return
-    status = "OK" if payload["exit_code"] == EXIT_OK else "FAILED"
-    print(f"PBIP Documenter {VERSION} | {payload['command']} | {status}")
-    for item in payload.get("projects", []):
-        print(f"  {item['project']}: {'valid' if item['valid'] else 'invalid'}")
+    con = Console.stdout()
+    ok = payload["exit_code"] == EXIT_OK
+    con.line(con.paint(f"PBIP Documenter {VERSION}", "bold") + f" {con.glyph('dot')} {payload['command']}")
+    con.line()
+    entries = {item["project"]: item for item in payload.get("continuity", [])}
+    written = iter(payload.get("planned_outputs" if payload.get("dry_run") else "outputs", []))
+    for index, item in enumerate(payload.get("projects", [])):
+        entry = entries.get(item["project"])
+        if index:
+            con.line()
+        con.line(_heading(con, item["project"], item["valid"], entry, show_plan=ok))
+        if ok and entry and entry["status"] != "current":
+            path = next(written, None)
+            if path:
+                label = "Would write" if payload.get("dry_run") else "Saved"
+                con.line("    " + con.paint(label, "dim") + "   " + path)
         if "inventory" in item:
             data = item["inventory"]
-            print(f"    {data['tables']} tables · {data['measures']} measures · "
-                  f"{data['relationships']} relationships · {data['report_pages']} pages · "
-                  f"{data['report_visuals']} visuals")
+            con.line("    " + f" {con.glyph('dot')} ".join([
+                f"{data['tables']} tables", f"{data['measures']} measures", f"{data['relationships']} relationships",
+                f"{data['report_pages']} pages", f"{data['report_visuals']} visuals"]))
         for diag in item["diagnostics"]:
-            print(f"    {diag['severity'].upper()} [{diag['code']}]: {diag['message']}")
-            if diag.get("hint"):
-                print(f"      Next: {diag['hint']}")
+            _diagnostic_lines(con, diag, 4)
+        if ok and entry and entry.get("contributions") and entry["status"] != "current":
+            _print_continuity(con, entry)
+    if payload.get("diagnostics"):
+        con.line()
     for finding in payload.get("diagnostics", []):
-        print(f"  {finding['severity'].upper()} [{finding['code']}]: {finding['message']}")
-        if finding.get("hint"):
-            print(f"    Next: {finding['hint']}")
-    for item in payload.get("continuity", []):
-        counts = item.get("contributions")
-        if item["status"] == "current":
-            print(f"  {item['project']}: documentation is already current (version {item['output_version']})")
-        elif counts:
-            _print_continuity(item)
-    if payload.get("dry_run"):
-        for path in payload.get("planned_outputs", []):
-            print(f"  Planned (no files written): {path}")
-    for path in payload.get("outputs", []):
-        print(f"  Word document: {path}")
+        _diagnostic_lines(con, finding, 2)
     for artifact in payload.get("artifacts", []):
         if artifact.get("manifest"):
-            print(f"  Provenance manifest: {artifact['manifest']}")
-    if payload["command"] == "doctor":
-        for check in payload.get("checks", []):
-            print(f"  {'OK' if check['ok'] else 'FAIL'} {check['name']}: {check['detail']}")
+            con.line("  " + con.paint("Provenance manifest", "dim") + "   " + artifact["manifest"])
+    for check in payload.get("checks", []):
+        mark = con.paint(con.glyph("ok" if check["ok"] else "fail"), "green" if check["ok"] else "red")
+        con.line(f"  {mark} {check['name']:<10} " + con.paint(str(check["detail"]), "dim"))
+    _footer(con, payload, time.perf_counter() - _T0)
 
 
 def _result(command: str, exit_code: int, **fields: Any) -> dict[str, Any]:
@@ -437,6 +504,8 @@ def _doctor(template: Path | None) -> dict[str, Any]:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    global _T0
+    _T0 = time.perf_counter()
     tokens = list(argv) if argv is not None else sys.argv[1:]
     if not tokens or (tokens[0] not in COMMANDS and tokens[0] not in {"-h", "--help", "--version"}):
         # Legacy entry point remains unchanged, including existing syntax.

@@ -924,7 +924,6 @@ def build_doc(
     compatibility_level = sm.get("compatibility_level", "\u2014")
 
     if template_path and os.path.isfile(template_path):
-        print(f"  Using template: {template_path}")
         doc = Document(template_path)
         _clear_template_body(doc)
         _update_template_header(

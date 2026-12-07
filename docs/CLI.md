@@ -58,6 +58,16 @@ Each project gets its own directory, document and optional manifest. Any source-
 
 Explicit templates must be valid Word DOCX archives; unsupported logo file extensions and invalid output extensions are rejected early. The historical command remains compatible.
 
+### Terminal output
+
+Without `--json`, results are laid out for people: a badge per project (`NEW`, `UPDATED v1.0 -> v1.1`, `UP TO DATE`), the saved path, what was carried forward, an aligned list of areas to review with the reason for each, one `Next` instruction and a footer with counts and elapsed time. The same layout is printed everywhere; only the styling adapts to the stream:
+
+- **Colour** only on an interactive terminal. `NO_COLOR=1` turns it off; `FORCE_COLOR=1` turns it on for standard output even when piped (`NO_COLOR` wins if both are set). A pipe or file never contains escape codes.
+- **Symbols** (`√ × → ·` and the block-letter banner) only where the console encoding can show them; a code page such as cp437 or cp1252 gets ASCII (`+ x -> |`). A character the stream cannot encode is replaced, never raised.
+- **Width**: review reasons wrap to the terminal on a console and are never wrapped when piped, so logs stay greppable.
+
+Scripts and agents should use `--json`, which is unchanged and has no styling.
+
 ### Logo
 
 The page header's logo cell shows a neutral built-in mark by default. To use your own, either pass `--logo company.png` or save the file as `logo.png` (also `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tif`, `.tiff`) in the working folder or its `Templates` folder; it is then used on every run without an option. Order: `--logo`, then `logo.*` in the working folder, then in `Templates`. Export a PNG with a transparent or white background, at least 600 px wide; it is scaled to fit about 1.85 x 0.48 in, keeping its proportions. SVG is not supported. A corrupt or unsupported file stops the run with `LOGO_INVALID` before anything is written. A template that already has its own logo (no "ORG logo" placeholder) is left as it is unless a logo is supplied. Changing the logo counts as a changed setting, so the next run writes a new version.
