@@ -95,6 +95,12 @@ FIELDS: tuple[Field, ...] = (
 )
 HISTORY_SCOPE = "5. Revision history"
 EXCLUDED_SECTIONS = {HISTORY_SCOPE, DOC}
+ANCHOR_PREFIX = "_pbipd_"  # a leading underscore makes the bookmark hidden in Word's own dialog
+_SECTION_NUMBER = re.compile(r"^\s*\d+(?:\.\d+)*\.?\s+")
+_ANCHORS: dict[Place, str] = {
+    place: f"{ANCHOR_PREFIX}{f.key.replace('.', '_')}_{n}"
+    for f in FIELDS for n, place in enumerate(p for p in f.places if not p.legacy)
+}
 
 
 def norm(text: str) -> str:
@@ -151,9 +157,20 @@ class Region:
     items: list[Any]
 
 
-def regions(doc: Any) -> list[Region]:
+class Regions(list[Region]):
+    """The heading regions of a document, plus the hidden owner-area anchors found in it."""
+
+    anchors: dict[str, Any]
+
+
+def regions(doc: Any) -> Regions:
     names = {s.style_id: s.name or "" for s in doc.styles}
-    found: list[Region] = []
+    found = Regions()
+    found.anchors = {}
+    for mark in doc.element.body.iter(qn("w:bookmarkStart")):
+        name = mark.get(qn("w:name")) or ""
+        if name.startswith(ANCHOR_PREFIX):
+            found.anchors.setdefault(name, mark)
     for child in doc.element.body:
         if child.tag not in (W_P, W_TBL, W_SDT):
             continue
@@ -218,28 +235,98 @@ def block_extent(found: list[Region], index: int) -> list[Any]:
     return items
 
 
-def _find_row(items: list[Any], label: str) -> Any | None:
+def _find_row(items: list[Any], label: str, loose: bool = False) -> Any | None:
     for item in items:
         if item.tag != W_TBL:
             continue
         for row in item.findall(W_TR):
             cells = row.findall(W_TC)
-            if len(cells) >= 2 and norm(text_of(cells[0])) == label:
+            if len(cells) < 2:
+                continue
+            text = norm(text_of(cells[0]))
+            if (_loose(text) == _loose(label)) if loose else (text == label):
                 return cells[1]
     return None
 
 
-def locate(found: list[Region], place: Place) -> Target | None:
-    for index, region in enumerate(found):
-        if region.text != place.scope:
-            continue
-        items = block_extent(found, index)
+def _loose(text: str) -> str:
+    """Heading or label without its section number, case or trailing colon: a rename that kept the words."""
+    return norm(_SECTION_NUMBER.sub("", text)).casefold().rstrip(":").strip()
+
+
+def _row_target(cell: Any) -> Target:
+    return Target(None, cell, [c for c in cell if c.tag in (W_P, W_TBL, W_SDT)])
+
+
+def _resolve(found: list[Region], place: Place) -> tuple[int, Target] | None:
+    """Where an owner area is: by its hidden anchor, else by exact text, else by text without numbering and case.
+
+    Never fuzzy: the same document always resolves the same way. The index is the heading region that holds it.
+    """
+    mark = getattr(found, "anchors", {}).get(_ANCHORS.get(place, ""))
+    if mark is not None:
+        paragraph = next(mark.iterancestors(W_P), None)
         if place.kind == "block":
-            return Target(region.heading, None, items)
-        cell = _find_row(items, place.label)
-        if cell is not None:
-            return Target(None, cell, [c for c in cell if c.tag in (W_P, W_TBL, W_SDT)])
+            for index, region in enumerate(found):
+                if region.heading is paragraph:
+                    return index, Target(region.heading, None, block_extent(found, index))
+        elif paragraph is not None and paragraph.getparent() is not None and paragraph.getparent().tag == W_TC:
+            label = paragraph.getparent()
+            cells = label.getparent().findall(W_TC)
+            position = cells.index(label)
+            if position + 1 < len(cells):
+                top = next((a for a in label.iterancestors() if a.getparent() is not None
+                            and a.getparent().tag == qn("w:body")), None)
+                owner = next((i for i, r in enumerate(found) if any(item is top for item in r.items)), -1)
+                return owner, _row_target(cells[position + 1])
+    for loose in (False, True):
+        for index, region in enumerate(found):
+            if (_loose(region.text) != _loose(place.scope)) if loose else (region.text != place.scope):
+                continue
+            items = block_extent(found, index)
+            if place.kind == "block":
+                return index, Target(region.heading, None, items)
+            cell = _find_row(items, place.label, loose)
+            if cell is not None:
+                return index, _row_target(cell)
     return None
+
+
+def locate(found: list[Region], place: Place) -> Target | None:
+    resolved = _resolve(found, place)
+    return resolved[1] if resolved else None
+
+
+def add_anchors(doc: Any) -> None:
+    """Hidden, zero-length bookmarks on each owner area's heading or row label.
+
+    Probed in Word: a bookmark spanning the text is deleted when the text is replaced, and one at the start moves
+    when Enter is pressed there. A collapsed one after the last character survived every retype and edit tried, so an
+    owner who renames or renumbers an area does not lose their content. Not found is still reported, never guessed.
+    """
+    found = regions(doc)
+    taken = [int(m.get(qn("w:id")) or 0) for m in doc.element.body.iter(qn("w:bookmarkStart"))
+             if (m.get(qn("w:id")) or "").isdigit()]
+    next_id = max([*taken, 15100]) + 1
+    for place, name in _ANCHORS.items():
+        resolved = _resolve(found, place)
+        if name in found.anchors or resolved is None:
+            continue
+        target = resolved[1]
+        if place.kind == "block":
+            paragraph = target.heading
+        else:
+            label = target.cell.getprevious() if target.cell is not None else None
+            paragraph = label.find(W_P) if label is not None else None
+        if paragraph is None:
+            continue
+        start, end = OxmlElement("w:bookmarkStart"), OxmlElement("w:bookmarkEnd")
+        for element in (start, end):
+            element.set(qn("w:id"), str(next_id))
+        start.set(qn("w:name"), name)
+        paragraph.append(start)
+        start.addnext(end)
+        next_id += 1
 
 
 @dataclass
@@ -261,6 +348,11 @@ def owner_sections(found: list[Region], known: set[str]) -> tuple[list[Extra], l
     """
     owned = {p.scope for f in FIELDS for p in f.places}
     covered: set[int] = set()
+    for f in FIELDS:
+        for place in f.places:
+            resolved = _resolve(found, place)
+            if resolved is not None and resolved[0] >= 0:
+                covered.update(range(resolved[0], _extent_end(found, resolved[0])))
     for index, region in enumerate(found):
         if region.text in owned:
             covered.update(range(index, _extent_end(found, index)))

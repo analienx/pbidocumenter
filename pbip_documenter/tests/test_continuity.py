@@ -679,3 +679,66 @@ def test_text_output_for_a_recovered_document_says_so(
     assert bootstrap.main(["generate", str(project), "--output-dir", str(tmp_path / "out")]) == 0
     text = capsys.readouterr().out
     assert "Recovered from a document without continuity data" in text and "- 1.1 Purpose:" in text
+
+
+def _retitle(paragraph: Any, text: str) -> None:
+    """Retype a heading or label the way Word does: the text changes, a collapsed bookmark stays."""
+    runs = paragraph.runs
+    runs[0].text = text
+    for run in runs[1:]:
+        run._r.getparent().remove(run._r)
+
+
+def _heading(doc: Any, text: str) -> Any:
+    return next(p for p in doc.paragraphs if p.text.strip() == text)
+
+
+def _label_cell(doc: Any, label: str) -> Any:
+    return next(r.cells[0] for t in doc.tables for r in t.rows if r.cells[0].text.strip() == label)
+
+
+def test_renamed_headings_and_labels_still_find_their_owner_content(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    _, first = gen(capsys, project, out)
+    v10 = Path(first["outputs"][0])
+    edit(v10, v10, {PURPOSE: ["Owner purpose."], REFRESH: ["Daily 06:00."], SCOPE: ["Owner scope."]})
+    doc = Document(str(v10))
+    _retitle(_heading(doc, "1.1 Purpose"), "1.1 Why this exists")  # different words
+    _retitle(_heading(doc, "Business scope"), "What is covered")
+    _retitle(_label_cell(doc, "Refresh schedule").paragraphs[0], "Refresh cadence")
+    _retitle(_heading(doc, "2.2 Connectivity and refresh"), "2.2 Data refresh")  # the table's own heading
+    doc.save(str(v10))
+
+    _, second = gen(capsys, project, out, "--force")
+    report = only(second)
+    assert report["contributions"]["carried"] == 3 and report["contributions"]["not_located"] == 0
+    assert report["owner_sections_carried"] == 0 and report["unrecognised_sections"] == 0  # no duplicated section
+    v11 = Path(second["outputs"][0])
+    assert field(v11, PURPOSE) == "Owner purpose." and field(v11, REFRESH) == "Daily 06:00."
+    assert field(v11, SCOPE) == "Owner scope."
+    texts = [p.text.strip() for p in Document(str(v11)).paragraphs]
+    assert "1.1 Purpose" in texts and "1.1 Why this exists" not in texts  # standard structure is restored
+
+
+def test_older_documents_without_anchors_tolerate_renumbering_but_report_real_renames(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    _, first = gen(capsys, project, out)
+    v10 = Path(first["outputs"][0])
+    edit(v10, v10, {PURPOSE: ["Owner purpose."], REFRESH: ["Daily 06:00."]})
+    doc = Document(str(v10))
+    for mark in list(doc.element.body.iter(qn("w:bookmarkStart"))):  # as written before anchors existed
+        if (mark.get(qn("w:name")) or "").startswith("_pbipd_"):
+            mark.getnext().getparent().remove(mark.getnext())
+            mark.getparent().remove(mark)
+    _retitle(_heading(doc, "1.1 Purpose"), "1.9  PURPOSE")  # renumbered and re-cased: still the same words
+    _retitle(_label_cell(doc, "Refresh schedule").paragraphs[0], "Refresh cadence")  # new words: cannot be known
+    doc.save(str(v10))
+
+    _, second = gen(capsys, project, out, "--force")
+    report = only(second)
+    assert field(Path(second["outputs"][0]), PURPOSE) == "Owner purpose."
+    assert report["not_located_fields"] == ["Refresh schedule"] and report["contributions"]["not_located"] == 1

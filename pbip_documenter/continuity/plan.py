@@ -27,6 +27,7 @@ from pbip_documenter.continuity.fields import (
     Extra,
     Field,
     Place,
+    add_anchors,
     block_extent,
     content_text,
     has_marker,
@@ -534,6 +535,7 @@ class Context:
                 clones, skipped = transfer(extra.items, self.inherit.source, doc, self.inherit.source_version)
                 self.inherit.not_carried += skipped
                 _place_extra(doc, extra, clones)
+        add_anchors(doc)
         found = regions(doc)
         for f in FIELDS:
             first = next((p for p in f.places if not p.legacy), None)
