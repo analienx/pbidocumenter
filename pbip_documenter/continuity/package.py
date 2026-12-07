@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+import tempfile
 import uuid
 import zipfile
 from pathlib import Path
@@ -25,6 +26,8 @@ _REL_PROPS = "http://schemas.openxmlformats.org/officeDocument/2006/relationship
 _PKG_REL = "http://schemas.openxmlformats.org/package/2006/relationships"
 _CT_NS = "http://schemas.openxmlformats.org/package/2006/content-types"
 _MAX_PART = 2_000_000
+_MAX_DOCUMENT = 64 * 1024 * 1024  # an uncompressed word/document.xml larger than this is not a real document
+_MAX_TOTAL = 512 * 1024 * 1024
 _HEX64 = re.compile(r"[0-9a-f]{64}")
 
 
@@ -52,6 +55,8 @@ def stamp(path: Path, meta: dict[str, Any]) -> bool:
     """Embed ``meta`` in the saved DOCX. Returns False when the file is not a usable Word package."""
     try:
         with zipfile.ZipFile(path) as package:
+            if sum(info.file_size for info in package.infolist()) > _MAX_TOTAL:
+                return False  # not a Word document we are willing to unpack in memory
             entries = [(info, package.read(info)) for info in package.infolist()]
     except (zipfile.BadZipFile, OSError):
         return False
@@ -60,7 +65,8 @@ def stamp(path: Path, meta: dict[str, Any]) -> bool:
     if any(name not in files for name in required):
         return False
     n = 1
-    while f"customXml/item{n}.xml" in files:
+    while any(name in files for name in
+              (f"customXml/item{n}.xml", f"customXml/itemProps{n}.xml", f"customXml/_rels/item{n}.xml.rels")):
         n += 1
     payload = dict(meta, document_xml_sha256=sha256_bytes(files["word/document.xml"]))
     root = etree.Element(f"{{{NS}}}pbipd")
@@ -90,11 +96,20 @@ def stamp(path: Path, meta: dict[str, Any]) -> bool:
         "word/_rels/document.xml.rels": etree.tostring(rels, xml_declaration=True, encoding="UTF-8",
                                                        standalone=True),
     }
-    temporary = path.with_name(path.name + ".stamp")
+    handle, raw = tempfile.mkstemp(prefix=".pbipd-stamp-", suffix=".tmp", dir=str(path.parent))
+    os.close(handle)
+    temporary = Path(raw)
     try:
         with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED) as out:
             for info, data in entries:
-                out.writestr(info, replaced.get(info.filename, data))
+                if info.filename in replaced:
+                    # A rewritten part keeps the name and date only: its old sizes and flags no longer describe it.
+                    fresh = zipfile.ZipInfo(info.filename, date_time=info.date_time)
+                    fresh.compress_type = zipfile.ZIP_DEFLATED
+                    fresh.external_attr = info.external_attr
+                    out.writestr(fresh, replaced[info.filename])
+                    continue
+                out.writestr(info, data)
             out.writestr(f"customXml/item{n}.xml", item)
             out.writestr(f"customXml/itemProps{n}.xml", props)
             out.writestr(f"customXml/_rels/item{n}.xml.rels", item_rels)
@@ -104,8 +119,16 @@ def stamp(path: Path, meta: dict[str, Any]) -> bool:
     return True
 
 
+def _schema_of(meta: Any) -> int | None:
+    """The declared schema number; ``True`` is not 1, however willing Python is to treat it as one."""
+    if not isinstance(meta, dict):
+        return None
+    schema = meta.get("schema")
+    return schema if type(schema) is int else None
+
+
 def _valid(meta: Any) -> bool:
-    if not isinstance(meta, dict) or not isinstance(meta.get("schema"), int):
+    if _schema_of(meta) != SCHEMA:
         return False
     texts = ("identity", "document_version", "lineage_id", "generation_id")
     hashes = ("source_sha256", "config_sha256", "document_xml_sha256")
@@ -119,7 +142,10 @@ def read_meta(path: Path) -> tuple[dict[str, Any] | None, str]:
     """Return (validated metadata or None, SHA-256 of the file's current word/document.xml)."""
     try:
         with zipfile.ZipFile(path) as package:
-            document = sha256_bytes(package.read("word/document.xml"))
+            body = package.getinfo("word/document.xml")
+            if body.file_size > _MAX_DOCUMENT:
+                raise PackageError(str(path.name))
+            document = sha256_bytes(package.read(body))
             for info in package.infolist():
                 if not re.fullmatch(r"customXml/item\d+\.xml", info.filename) or info.file_size > _MAX_PART:
                     continue
@@ -133,10 +159,10 @@ def read_meta(path: Path) -> tuple[dict[str, Any] | None, str]:
                     meta = json.loads(root.text or "")
                 except ValueError:
                     return None, document  # our own part is damaged: continue as for a document without metadata
-                if isinstance(meta, dict) and isinstance(meta.get("schema"), int) and meta["schema"] > SCHEMA:
+                if (_schema_of(meta) or 0) > SCHEMA:
                     raise UnsupportedMetadata(str(path.name))
                 return (meta if _valid(meta) else None), document
-    except UnsupportedMetadata:
+    except (UnsupportedMetadata, PackageError):
         raise
     except (zipfile.BadZipFile, KeyError, OSError, ValueError) as error:
         raise PackageError(str(path.name)) from error

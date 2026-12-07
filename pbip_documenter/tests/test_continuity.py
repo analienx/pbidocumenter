@@ -625,7 +625,8 @@ def test_each_carried_numbered_list_restarts_at_one() -> None:
     assert len(set(ids)) == 3  # a second list, and the same list in another area, each get their own instance
     registered = dst.part.numbering_part.element
     for num_id in set(ids):
-        assert registered.xpath(f'w:num[@w:numId="{num_id}"]/w:lvlOverride/w:startOverride/@w:val') == ["1"]
+        starts = registered.xpath(f'w:num[@w:numId="{num_id}"]/w:lvlOverride/w:startOverride/@w:val')
+        assert starts and set(starts) == {"1"}  # every level of the carried list starts again, nested ones included
 
 
 def test_two_places_edited_differently_keep_the_first_and_show_the_other_in_the_document(

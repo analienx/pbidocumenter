@@ -31,6 +31,7 @@ from pbip_documenter.continuity.fields import (
     block_extent,
     content_text,
     has_marker,
+    has_structure,
     has_tracked_changes,
     history_rows,
     locate,
@@ -43,6 +44,8 @@ from pbip_documenter.continuity.transfer import notice, transfer
 _VERSION = re.compile(r"(\d+)\.(\d+)")
 _MAX_FILES, _MAX_BYTES = 200, 100 * 1024 * 1024
 _NO_ID = {"", "—", "(not found)"}
+GROUPS_VERSION = 2  # the rule below; groups written by another rule are not compared, to avoid false reviews
+_CONNECTOR = re.compile(r"\b([A-Z][A-Za-z0-9]*\.[A-Z][A-Za-z0-9]*)\s*\(\s*(\"[^\"\n]*\")?")
 _TRANSFORMS = {"Table", "List", "Text", "Number", "Date", "DateTime", "DateTimeZone", "Duration", "Record", "Value",
                "Binary", "Json", "Csv", "Splitter", "Combiner", "Replacer", "Comparer", "Logical", "Time",
                "Currency", "Percentage", "Int64", "Double", "Function", "Expression", "Uri", "Lines", "Error",
@@ -74,11 +77,14 @@ def compute_groups(summary: dict[str, Any]) -> dict[str, str]:
     """Coarse source fingerprints; a change prompts an owner review of the fields that depend on them."""
     model, report = summary.get("semantic_model") or {}, summary.get("report") or {}
     tables = model.get("tables") or []
+    sources_m = [str(part.get("m_expression", "")) for t in tables for part in t.get("partitions") or []]
+    sources_m += [str(e.get("expression", "")) for e in model.get("expressions") or []]  # shared queries too
     connectors = sorted({
-        m.group(0)
-        for t in tables for part in t.get("partitions") or []
-        for m in re.finditer(r"\b[A-Z][A-Za-z0-9]*\.[A-Z][A-Za-z0-9]*(?=\()", str(part.get("m_expression", "")))
-        if m.group(0).split(".")[0] not in _TRANSFORMS
+        # The first literal argument is the server, workspace or endpoint: moving to another one is a change
+        # the owner must see, not just swapping one connector function for another.
+        f"{m.group(1)}({m.group(2) or ''})"
+        for text in sources_m for m in _CONNECTOR.finditer(text)
+        if m.group(1).split(".")[0] not in _TRANSFORMS
     })
     sources = {
         "declared": sorted(map(str, model.get("data_sources") or [])),
@@ -164,9 +170,11 @@ def _candidates(search_dir: Path, identity: str, logical_id: str | None, report_
         return []
     found: list[Previous] = []
     unsupported: list[str] = []
-    files = [p for p in sorted(search_dir.glob("*.docx"))
-             if not p.name.startswith(("~$", ".pbipdoc-")) and p.is_file() and not p.is_symlink()
-             and p.stat().st_size <= _MAX_BYTES][:_MAX_FILES]
+    usable = [p for p in search_dir.glob("*.docx")
+              if not p.name.startswith(("~$", ".pbipdoc-")) and p.is_file() and not p.is_symlink()
+              and p.stat().st_size <= _MAX_BYTES]
+    # Newest first, so a shared folder holding more documents than the cap still offers the real predecessor.
+    files = sorted(usable, key=lambda p: (-p.stat().st_mtime, p.name))[:_MAX_FILES]
     for path in files:
         try:
             meta, _ = package.read_meta(path)
@@ -191,15 +199,19 @@ def _candidates(search_dir: Path, identity: str, logical_id: str | None, report_
     return found
 
 
-def choose_head(candidates: list[Previous]) -> Previous | None:
-    """Highest version wins; identical copies collapse; otherwise a single edited copy wins; else ambiguous."""
+def choose_head(candidates: list[Previous], mode: str | None = None) -> Previous | None:
+    """Highest version wins; identical copies collapse; an edited copy, else this mode's copy, wins; else ambiguous."""
     if not candidates:
         return None
     ranked = sorted(candidates, key=lambda c: _version_tuple(c.version) or (-1, -1), reverse=True)
     top = [c for c in ranked if _version_tuple(c.version) == _version_tuple(ranked[0].version)]
     unique = list({c.document_sha: c for c in top}.values())
     if len(unique) > 1:
-        unique = [c for c in unique if c.edited]
+        edited = [c for c in unique if c.edited]
+        # Untouched documents of the same version differ only because they were generated differently
+        # (concise and full): continue the one this run is writing rather than refusing to choose.
+        same_mode = [c for c in unique if (c.meta or {}).get("mode") == mode] if mode else []
+        unique = edited or same_mode or unique
     if len(unique) != 1:
         raise ContinuityError("PREDECESSOR_AMBIGUOUS",
                               "Several divergent previous documents share the latest version: "
@@ -239,6 +251,8 @@ def inherit_from(prev: Previous, now: dict[str, str], extra_defaults: dict[str, 
     meta = prev.meta
     stored = (meta or {}).get("fields", {})
     old_groups = (meta or {}).get("groups", {})
+    if meta is not None and meta.get("groups_version") != GROUPS_VERSION:
+        old_groups = {}  # written by a different fingerprint rule: comparing it would flag every field at once
     decisions: dict[str, Decision] = {}
     blocked: list[str] = []
     missing: list[str] = []
@@ -261,11 +275,15 @@ def inherit_from(prev: Previous, now: dict[str, str], extra_defaults: dict[str, 
             if has_tracked_changes(target.items):
                 blocked.append(_label(f))
             record = stored.get(f.key)
+            # A picture or link pasted beside the untouched suggestion is owner content: only plain generated
+            # text counts as untouched, or the owner's screenshot would be dropped on the next release.
+            plain = not has_structure(target.items)
             if meta is not None and isinstance(record, dict):
-                untouched = record.get("origin") == "default" and package.sha256_text(text) == record.get("written")
+                untouched = (plain and record.get("origin") == "default"
+                             and package.sha256_text(text) == record.get("written"))
             else:
                 patterns = f.defaults + extra_defaults.get(f.key, ())
-                untouched = any(re.fullmatch(rx, text) for rx in patterns)
+                untouched = plain and any(re.fullmatch(rx, text) for rx in patterns)
             if not untouched:
                 humans.append((place, target))
         if not humans:
@@ -284,7 +302,9 @@ def inherit_from(prev: Previous, now: dict[str, str], extra_defaults: dict[str, 
         fresh: list[str] = []  # reasons that need a new review line; an open one already has its line
         if has_marker(chosen.items):
             decision.reasons.append("review requested in the previous version is still open")
-        elif meta is None:
+        # Independent of that older flag: a change since the last version always gets its own line, or the
+        # owner would never learn about it while an earlier review stays open.
+        if meta is None:
             fresh.append("recovered from an earlier document; confirm it is still correct")
         elif changed:
             fresh.append(f"{', '.join(g.replace('_', ' ') for g in changed)} changed since version {prev.version}")
@@ -349,7 +369,8 @@ class Plan:
             "report_logical_id": self.report_logical_id, "model_logical_id": self.model_logical_id,
             "source_sha256": self.source_sha256, "config_sha256": self.config_sha256,
             "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-            "groups": self.groups, "fields": ctx.records, "sections": ctx.sections,
+            "groups": self.groups, "groups_version": GROUPS_VERSION,
+            "fields": ctx.records, "sections": ctx.sections,
             "not_carried": self.inherit.not_carried if self.inherit else 0,
         }
 
@@ -419,7 +440,7 @@ def make_plan(
                 raise ContinuityError("PREDECESSOR_IDENTITY_MISMATCH",
                                       "The previous document belongs to a different report", previous.name)
         else:
-            chosen = choose_head(_candidates(search_dir, identity, logical, report_name))
+            chosen = choose_head(_candidates(search_dir, identity, logical, report_name), mode)
     if document_version is not None:
         wanted = _version_tuple(document_version)
         if wanted is None:
@@ -439,8 +460,9 @@ def make_plan(
         return plan
     plan.previous = chosen
     meta = chosen.meta
+    wanted_elsewhere = explicit_output is not None and explicit_output.resolve() != chosen.path.resolve()
     if (meta and not force and document_version is None and meta["source_sha256"] == source_sha256
-            and meta["config_sha256"] == config):
+            and meta["config_sha256"] == config and not wanted_elsewhere):
         plan.status, plan.version = "current", chosen.version
         plan.output = chosen.path
         return plan
@@ -452,8 +474,9 @@ def make_plan(
 
 def open_in_word(path: Path) -> bool:
     """Word keeps a hidden owner file (``~$`` plus the file name) beside a document while it is open."""
+    # Word drops no character of a short name, one of a seven-character stem, two of a longer one.
     name = path.name
-    return any((path.parent / f"~${rest}").exists() for rest in (name, name[2:]))
+    return any((path.parent / f"~${rest}").exists() for rest in (name, name[1:], name[2:]))
 
 
 def check_replaceable(path: Path, *, no_overwrite: bool) -> ContinuityError | None:
@@ -499,7 +522,7 @@ class Context:
     def history(self) -> list[list[str]]:
         today = datetime.now().strftime("%Y-%m-%d")
         if self.inherit is None:
-            return [["1.0", today, "[Document Owner]", "Initial version"], ["", "", "", ""]]
+            return [[self.version, today, "[Document Owner]", "Initial version"], ["", "", "", ""]]
         change = f"Regenerated from PBIP source (derived from version {self.inherit.source_version})"
         return [*self.inherit.history, [self.version, today, "[Document Owner]", change], ["", "", "", ""]]
 
@@ -520,12 +543,13 @@ class Context:
                 decision = self.inherit.decisions[f.key]
                 if decision.action != "carry":
                     continue
-                for place in (p for p in f.places if not p.legacy):
+                for index, place in enumerate(p for p in f.places if not p.legacy):
                     target = locate(regions(doc), place)
                     if target is None:
                         continue
                     clones, skipped = transfer(decision.items, self.inherit.source, doc, self.inherit.source_version)
-                    self.inherit.not_carried += skipped
+                    if index == 0:  # one field written into two places is still one set of skipped items
+                        self.inherit.not_carried += skipped
                     if decision.marker:
                         clones.insert(0, notice(decision.marker, color="C00000"))
                     target.replace(clones)

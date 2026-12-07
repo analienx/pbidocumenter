@@ -129,6 +129,18 @@ def content_text(items: list[Any]) -> str:
     return "\n".join(line for line in lines if line and not line.startswith(MARKER))
 
 
+_STRUCTURE = tuple(qn(t) for t in ("w:drawing", "w:pict", "w:object", "w:hyperlink", "w:tbl"))
+
+
+def has_structure(items: list[Any]) -> bool:
+    """True when an area holds more than text: a picture, link, table or embedded object.
+
+    The generator writes only paragraphs of text into owner areas, so anything structural was put there by the
+    owner and must be carried even when the suggested text beside it was left exactly as generated.
+    """
+    return any(next(item.iter(*_STRUCTURE), None) is not None for item in items)
+
+
 def has_marker(items: list[Any]) -> bool:
     return any(norm(text_of(p)).startswith(MARKER) for item in items for p in _descend(item, W_P))
 
@@ -204,7 +216,7 @@ class Target:
                 self.cell.remove(old)
             for clone in clones:
                 self.cell.append(clone)
-            if self.cell[-1].tag != W_P:
+            if len(self.cell) == 0 or self.cell[-1].tag != W_P:
                 self.cell.append(OxmlElement("w:p"))
             return
         for old in self.items:
@@ -348,15 +360,25 @@ def owner_sections(found: list[Region], known: set[str]) -> tuple[list[Extra], l
     """
     owned = {p.scope for f in FIELDS for p in f.places}
     covered: set[int] = set()
+    canonical: dict[int, str] = {}  # region index -> the generated heading it is, even when the owner renamed it
     for f in FIELDS:
         for place in f.places:
             resolved = _resolve(found, place)
             if resolved is not None and resolved[0] >= 0:
+                canonical.setdefault(resolved[0], place.scope)
                 covered.update(range(resolved[0], _extent_end(found, resolved[0])))
     for index, region in enumerate(found):
         if region.text in owned:
+            canonical.setdefault(index, region.text)
             covered.update(range(index, _extent_end(found, index)))
-    foreign = [i for i, r in enumerate(found) if r.text not in known and i not in covered]
+
+    def recognised(index: int) -> bool:
+        return index in canonical or found[index].text in known
+
+    def name_of(index: int) -> str:
+        return canonical.get(index, found[index].text)
+
+    foreign = [i for i, r in enumerate(found) if not recognised(i) and i not in covered]
     carried: list[Extra] = []
     left: list[str] = []
     seen = 0
@@ -367,8 +389,12 @@ def owner_sections(found: list[Region], known: set[str]) -> tuple[list[Extra], l
             seen += 1
         group = found[start:end]
         names = [r.text for r in group]
-        after = next((found[k].text for k in range(start - 1, -1, -1) if found[k].text in known), None)
-        before = next((found[k].text for k in range(end, len(found)) if found[k].text in known), None)
+        # A renamed owner heading still counts as its generated self, so a section the owner added under it
+        # is placed back there instead of being reported as sitting inside generated content.
+        previous_index = next((k for k in range(start - 1, -1, -1) if recognised(k)), None)
+        next_index = next((k for k in range(end, len(found)) if recognised(k)), None)
+        after = name_of(previous_index) if previous_index is not None else None
+        before = name_of(next_index) if next_index is not None else None
         if after is not None and (after in owned or before is None):
             items = [element for r in group for element in (r.heading, *r.items)]
             carried.append(Extra(names, items, before, after))
@@ -378,9 +404,12 @@ def owner_sections(found: list[Region], known: set[str]) -> tuple[list[Extra], l
 
 
 def history_rows(found: list[Region]) -> list[list[str]]:
-    """Rows of the revision-history table that carry any text."""
-    for index, region in enumerate(found):
-        if region.text == HISTORY_SCOPE:
+    """Rows of the revision-history table that carry any text, also when the owner renumbered the heading."""
+    for loose in (False, True):
+        for index, region in enumerate(found):
+            matches = (_loose(region.text) == _loose(HISTORY_SCOPE)) if loose else (region.text == HISTORY_SCOPE)
+            if not matches:
+                continue
             for item in block_extent(found, index):
                 if item.tag == W_TBL:
                     rows = [[norm(text_of(c)) for c in r.findall(W_TC)] for r in item.findall(W_TR)][1:]

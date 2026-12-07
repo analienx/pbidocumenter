@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
 
@@ -196,26 +197,36 @@ def inventory(summary: dict[str, Any], *, details: bool = False) -> dict[str, An
     return result
 
 
+_SOURCE_SUFFIXES = {".pbip", ".pbir", ".pbism", ".tmdl", ".bim"}  # .bim: the legacy single-file model
+_SOURCE_JSON = {"diagramLayout.json", "report.json", "model.json", "dataModelSchema.json"}
+
+
 def _source_files(project: PbipProject) -> list[Path]:
     """Collect supported PBIP sources, excluding artifacts and symlink escapes."""
     root = project.project_dir.resolve()
     result: list[Path] = []
-    for path in root.rglob("*"):
-        if not path.is_file():
-            continue
-        relative = path.relative_to(root)
-        if any(part.startswith(".") and part != ".platform" for part in relative.parts):
-            continue
-        if not path.resolve().is_relative_to(root):
-            continue
-        suffix = path.suffix.lower()
-        if suffix not in {".pbip", ".pbir", ".pbism", ".tmdl"}:
-            if path.name != ".platform" and not (
-                suffix == ".json"
-                and ("definition" in relative.parts or path.name == "diagramLayout.json")
-            ):
+    for folder, subfolders, names in os.walk(root):
+        # Prune hidden trees (.git above all) instead of walking them and filtering afterwards.
+        subfolders[:] = sorted(d for d in subfolders if not d.startswith("."))
+        for name in sorted(names):
+            path = Path(folder) / name
+            if not path.is_file():
                 continue
-        result.append(path)
+            relative = path.relative_to(root)
+            if any(part.startswith(".") and part != ".platform" for part in relative.parts):
+                continue
+            if not path.resolve().is_relative_to(root):
+                continue
+            suffix = path.suffix.lower()
+            if suffix not in _SOURCE_SUFFIXES:
+                # Report and theme JSON belong to the source; everything else beside it does not.
+                reported = suffix == ".json" and (
+                    "definition" in relative.parts or name in _SOURCE_JSON
+                    or "RegisteredResources" in relative.parts or relative.parts[-2:-1] == ("StaticResources",)
+                )
+                if name != ".platform" and not reported:
+                    continue
+            result.append(path)
     return sorted(result, key=lambda path: path.relative_to(root).as_posix())
 
 
@@ -224,8 +235,10 @@ def source_fingerprint(project: PbipProject) -> str:
     digest = hashlib.sha256()
     root = project.project_dir.resolve()
     for file in _source_files(project):
-        digest.update(file.relative_to(root).as_posix().encode("utf-8"))
-        digest.update(bytes([0]))
+        relative = file.relative_to(root).as_posix().encode("utf-8")
+        # Length-delimited, so no combination of a file name and its content can imitate another pair.
+        digest.update(f"{len(relative)}:{file.stat().st_size}:".encode())
+        digest.update(relative)
         with file.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)
