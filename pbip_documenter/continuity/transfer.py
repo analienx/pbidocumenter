@@ -65,7 +65,39 @@ def _list_style(src: Any, num_id: str | None) -> str:
         return "List Bullet"
 
 
-def _clean(item: Any, src: Any, dst: Any, style_ids: set[str], names: dict[str, str]) -> None:
+_BEFORE_NUMPR = tuple(qn(f"w:{t}") for t in ("pStyle", "keepNext", "keepLines", "pageBreakBefore", "framePr",
+                                              "widowControl"))
+
+
+def _restarted_number_list(dst: Any, names: dict[str, str]) -> str | None:
+    """A new numbering instance of the destination's "List Number" list that starts again at 1."""
+    try:
+        style = dst.styles["List Number"].element
+        base = style.xpath("w:pPr/w:numPr/w:numId/@w:val")[0]
+        numbering = dst.part.numbering_part.element
+        abstract = numbering.xpath(f'w:num[@w:numId="{base}"]/w:abstractNumId/@w:val')[0]
+        existing = numbering.xpath("w:num")
+        new_id = str(max(int(n.get(qn("w:numId")) or 0) for n in existing) + 1)
+    except (KeyError, IndexError, ValueError):
+        return None
+    num = OxmlElement("w:num")
+    num.set(qn("w:numId"), new_id)
+    ref = OxmlElement("w:abstractNumId")
+    ref.set(qn("w:val"), abstract)
+    num.append(ref)
+    override = OxmlElement("w:lvlOverride")
+    override.set(qn("w:ilvl"), "0")
+    start = OxmlElement("w:startOverride")
+    start.set(qn("w:val"), "1")
+    override.append(start)
+    num.append(override)
+    existing[-1].addnext(num)
+    return new_id
+
+
+def _clean(
+    item: Any, src: Any, dst: Any, style_ids: set[str], names: dict[str, str], restarts: dict[str, str | None]
+) -> None:
     for tag in _DROP:
         for element in list(item.iter(qn(tag))):
             element.getparent().remove(element)
@@ -113,6 +145,16 @@ def _clean(item: Any, src: Any, dst: Any, style_ids: set[str], names: dict[str, 
             style = OxmlElement("w:pStyle")
             style.set(qn("w:val"), names[wanted])
             pr.insert(0, style)
+            if wanted == "List Number" and num_value is not None:
+                # Each carried list starts at 1 instead of continuing the destination's numbering.
+                if num_value not in restarts:
+                    restarts[num_value] = _restarted_number_list(dst, names)
+                if restarts[num_value]:
+                    list_pr = OxmlElement("w:numPr")
+                    list_id = OxmlElement("w:numId")
+                    list_id.set(qn("w:val"), restarts[num_value] or "")
+                    list_pr.append(list_id)
+                    pr.insert(sum(1 for c in pr if c.tag in _BEFORE_NUMPR), list_pr)
 
 
 def notice(text: str, color: str | None = None) -> Any:
@@ -140,6 +182,7 @@ def transfer(items: list[Any], src: Any, dst: Any, source_version: str) -> tuple
     next_id = max((int(e.get("id", "0")) for e in dst.element.body.iter(qn("wp:docPr"))
                    if (e.get("id") or "0").isdigit()), default=0) + 1
     clones: list[Any] = []
+    restarts: dict[str, str | None] = {}  # source list id -> its restarted copy in the destination
     skipped = 0
     for original in items:
         for item in (copy.deepcopy(o) for o in _unwrap(original)):
@@ -148,7 +191,7 @@ def transfer(items: list[Any], src: Any, dst: Any, source_version: str) -> tuple
                 skipped += 1
                 clones.append(notice(f"[NOT CARRIED] {reason} — see version {source_version} of this document"))
                 continue
-            _clean(item, src, dst, style_ids, names)
+            _clean(item, src, dst, style_ids, names, restarts)
             for doc_pr in item.iter(qn("wp:docPr")):
                 doc_pr.set("id", str(next_id))
                 next_id += 1

@@ -470,7 +470,8 @@ def test_word_list_items_keep_their_bullets_and_levels() -> None:
     used = [names[c.find(qn("w:pPr")).find(qn("w:pStyle")).get(qn("w:val"))] for c in clones]
     assert skipped == 0
     assert used == ["List Bullet", "List Bullet 2", "List Number", "List Paragraph"]
-    assert all(c.find(qn("w:pPr")).find(qn("w:numPr")) is None for c in clones)
+    # bullets and the destination's own styles carry their markers; a numbered list gets its own restarted instance
+    assert [c.find(qn("w:pPr")).find(qn("w:numPr")) is not None for c in clones] == [False, False, True, False]
 
 
 
@@ -595,3 +596,33 @@ def test_a_heading_inserted_inside_generated_content_is_reported_not_moved(
     assert not any(style.startswith("Heading") and text == "Stray note" for style, text in lines)  # not carried
     assert "Typed into the middle of generated text." not in [text for _, text in lines]
     assert any("Stray note" in text and "not carried" in text for _, text in lines)  # but named in the summary
+
+
+def test_each_carried_numbered_list_restarts_at_one() -> None:
+    src, dst = Document(), Document()
+    numbering = src.part.numbering_part.element
+    for num_id in ("92", "93"):
+        numbering.append(parse_xml(
+            f'<w:abstractNum xmlns:w="{W_NS}" w:abstractNumId="{num_id}"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/>'
+            "</w:lvl></w:abstractNum>"))
+        numbering.append(parse_xml(
+            f'<w:num xmlns:w="{W_NS}" w:numId="{num_id}"><w:abstractNumId w:val="{num_id}"/></w:num>'))
+
+    def step(text: str, num_id: str) -> Any:
+        paragraph = src.add_paragraph(text, style="List Paragraph")
+        paragraph._p.get_or_add_pPr().append(parse_xml(
+            f'<w:numPr xmlns:w="{W_NS}"><w:ilvl w:val="0"/><w:numId w:val="{num_id}"/></w:numPr>'))
+        return paragraph._p
+
+    first, _ = transfer([step("a", "92"), step("b", "92"), step("c", "93")], src, dst, "1.0")
+    second, _ = transfer([step("d", "92")], src, dst, "1.0")  # another owner area, carried separately
+
+    def used(element: Any) -> str:
+        return str(element.find(qn("w:pPr")).find(qn("w:numPr")).find(qn("w:numId")).get(qn("w:val")))
+
+    ids = [used(c) for c in [*first, *second]]
+    assert ids[0] == ids[1]  # one list stays one list
+    assert len(set(ids)) == 3  # a second list, and the same list in another area, each get their own instance
+    registered = dst.part.numbering_part.element
+    for num_id in set(ids):
+        assert registered.xpath(f'w:num[@w:numId="{num_id}"]/w:lvlOverride/w:startOverride/@w:val') == ["1"]
