@@ -12,6 +12,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "contoso-retail"
+TEMPLATE = Path(__file__).resolve().parents[1] / "Templates" / "Design Specification Template.docx"
 
 
 def run(executable: str, cwd: Path, *args: str) -> tuple[int, dict]:
@@ -105,6 +106,15 @@ def main() -> None:
             assert "word/document.xml" in archive.namelist()
             xml = archive.read("word/document.xml")
             assert b"wpg:wgp" in xml and b"wps:wsp" in xml, "Native editable Word diagrams missing"
+
+        # The built-in logo is package data. An installed wheel carries no Word template, so use the repository's:
+        # if packaging drops the PNG the header quietly falls back to the "ORG logo" placeholder text.
+        templated = root / "contoso-templated.docx"
+        code, _ = run(executable, root, "generate", str(EXAMPLE), "--output", str(templated), "--template", str(TEMPLATE))
+        assert code == 0 and templated.is_file()
+        with ZipFile(templated) as archive:
+            headers = [n for n in archive.namelist() if n.startswith("word/header") and n.endswith(".xml")]
+            assert any(b"<pic:pic" in archive.read(n) for n in headers), "Built-in header logo missing: packaging?"
 
         broken_project = root / "Broken"
         bad = broken_project / "Broken.SemanticModel" / "definition" / "tables"

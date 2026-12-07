@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import os
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -11,7 +12,7 @@ from typing import Any
 import pytest
 
 from pbip_documenter import bootstrap, ui
-from pbip_documenter.tests.helpers import mini_project
+from pbip_documenter.tests.helpers import add_table, mini_project
 from pbip_documenter.ui import Console, plural
 
 ESC = chr(27)
@@ -134,3 +135,26 @@ def test_the_wrapper_still_reads_refusals_from_the_generators_plain_output(
     code = bootstrap.main(["generate", str(project), "--output-dir", str(tmp_path / "out")])
     text = capsys.readouterr().out
     assert code == 2 and "OUTPUT_LOCKED" in text and ESC in text  # the summary is coloured, the parsing was not
+
+
+@pytest.mark.parametrize("dry_run", [False, True])
+def test_each_project_shows_its_own_path_when_one_is_up_to_date(
+    tmp_path: Path, capsys: Any, monkeypatch: pytest.MonkeyPatch, dry_run: bool
+) -> None:
+    """Alpha is unchanged (no new file); Beta gains a table. The one path printed belongs under Beta."""
+    monkeypatch.chdir(tmp_path)
+    src = tmp_path / "src"
+    mini_project(src, "Alpha")
+    beta = mini_project(src, "Beta")
+    out = tmp_path / "out"
+    assert bootstrap.main(["generate", str(src), "--output-dir", str(out)]) == 0
+    add_table(beta, "Budget")
+    capsys.readouterr()
+    extra = ["--dry-run"] if dry_run else []
+    assert bootstrap.main(["generate", str(src), "--output-dir", str(out), *extra]) == 0
+    text = capsys.readouterr().out
+    paths = re.findall(r"(?:Would write|Saved)\s+(\S.*)", text)
+    assert len(paths) == 1 and "Beta_DesignSpecification" in paths[0] and "_v1.1" in paths[0]
+    assert re.search(r"Alpha\s+UP TO DATE", text) and re.search(r"Beta\s+UPDATED", text)
+    assert text.index(paths[0]) > re.search(r"Beta\s+UPDATED", text).start()  # type: ignore[union-attr]
+    assert text.index("Alpha") < text.index("Beta") and (dry_run != (out / "Beta" / paths[0].rsplit(os.sep, 1)[-1]).exists())

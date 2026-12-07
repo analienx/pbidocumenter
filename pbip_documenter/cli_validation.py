@@ -41,6 +41,8 @@ REMEDIATION_HINTS = {
     "LOGO_INVALID": "Choose a PNG, JPEG or supported raster logo.",
     "OUTPUT_INVALID": "Provide a filename ending in .docx.",
     "OUTPUT_DIRECTORY_INVALID": "Choose an existing directory or a new path, not a file.",
+    "GENERATION_FAILED": "Nothing was published and the previous document is untouched. Fix the reason shown and rerun.",
+    "OUTPUT_MISSING": "The generator reported success but the file is missing or empty; rerun and check disk space.",
     "OUTPUT_EDITED": "Edited or non-generated Word files are never replaced: choose another --output or move the file.",
     "PREDECESSOR_AMBIGUOUS": "Pass --previous with the document to continue from, or --fresh to start a new lineage.",
     "PREDECESSOR_IDENTITY_MISMATCH": "Choose the previous document of this report, or use --fresh.",

@@ -215,14 +215,18 @@ def _format(payload: dict[str, Any], *, json_output: bool) -> None:
     con.line(con.paint(f"PBIP Documenter {VERSION}", "bold") + f" {con.glyph('dot')} {payload['command']}")
     con.line()
     entries = {item["project"]: item for item in payload.get("continuity", [])}
-    written = iter(payload.get("planned_outputs" if payload.get("dry_run") else "outputs", []))
+    planned = payload.get("planned_outputs", [])  # one path per project, up to date or not
+    written = iter(payload.get("outputs", []))  # only the documents actually written, in project order
     for index, item in enumerate(payload.get("projects", [])):
         entry = entries.get(item["project"])
         if index:
             con.line()
         con.line(_heading(con, item["project"], item["valid"], entry, show_plan=ok))
         if ok and entry and entry["status"] != "current":
-            path = next(written, None)
+            if payload.get("dry_run"):
+                path = planned[index] if len(planned) == len(payload["projects"]) else None
+            else:
+                path = next(written, None)
             if path:
                 label = "Would write" if payload.get("dry_run") else "Saved"
                 con.line("    " + con.paint(label, "dim") + "   " + path)
