@@ -17,6 +17,9 @@ SCHEMA_VERSION = "1.0"
 
 
 REMEDIATION_HINTS = {
+    "OUTPUT_LOCKED": "Close the document in Word (or choose another --output) and rerun.",
+    "PREDECESSOR_OPEN": "Save and close the previous document in Word, then rerun; unsaved edits cannot be read.",
+    "UNEXPECTED_ERROR": "Rerun without --json to see the full traceback, and report it with the failing project layout.",
     "PATH_NOT_FOUND": "Choose an existing local PBIP project folder.",
     "NO_PROJECTS": "Pass a .pbip wrapper directory or a recognizable .Report / .SemanticModel project.",
     "INVALID_PROJECT": "Check the PBIP project structure and required component folders.",

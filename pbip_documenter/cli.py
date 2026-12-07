@@ -240,7 +240,9 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         os.close(fd)
         try:
             doc.save(temporary_path)
-            package.stamp(Path(temporary_path), plan.meta(ctx))
+            if not package.stamp(Path(temporary_path), plan.meta(ctx)):
+                print(f"ERROR [STAMP_FAILED]: Could not embed continuity data in {op.name}")
+                return 5
             if plan.previous and file_sha256(plan.previous.path) != plan.previous.sha256:
                 print(f"ERROR [PREDECESSOR_CHANGED]: Previous document changed during generation: {proj.name}")
                 return 3
@@ -265,6 +267,9 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                     return 2
             else:
                 os.replace(temporary_path, op)
+        except PermissionError:
+            print(f"ERROR [OUTPUT_LOCKED]: Cannot write {op}; close it in Word or choose another --output")
+            return 2
         finally:
             Path(temporary_path).unlink(missing_ok=True)
         generated += 1

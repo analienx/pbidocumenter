@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import io
 import json
+import os
 import shutil
 import zipfile
 from pathlib import Path
@@ -465,3 +466,66 @@ def test_word_list_items_keep_their_bullets_and_levels() -> None:
     assert skipped == 0
     assert used == ["List Bullet", "List Bullet 2", "List Number", "List Paragraph"]
     assert all(c.find(qn("w:pPr")).find(qn("w:numPr")) is None for c in clones)
+
+
+
+def test_damaged_continuity_part_is_treated_like_a_document_without_metadata(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    _, first = gen(capsys, project, out)
+    v10 = Path(first["outputs"][0])
+    edit(v10, v10, {PURPOSE: ["Owner purpose."]})
+    with zipfile.ZipFile(v10) as zin:
+        entries = {n: zin.read(n) for n in zin.namelist()}
+    part = ours(entries)
+    entries[part] = entries[part].replace(b'"schema":1', b'"schema":1,}')  # no longer valid JSON
+    with zipfile.ZipFile(v10, "w", zipfile.ZIP_DEFLATED) as zout:
+        for name, data in entries.items():
+            zout.writestr(name, data)
+    assert package.read_meta(v10)[0] is None  # recoverable, not an error
+    code, second = gen(capsys, project, out)
+    assert code == 0 and only(second)["legacy_import"] is True
+    assert field(Path(second["outputs"][0]), PURPOSE) == "Owner purpose."
+
+
+def test_locked_output_is_a_clear_refusal_not_a_crash(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = os.replace
+
+    def locked(src: Any, dst: Any) -> None:
+        if not str(src).endswith(".stamp"):
+            raise PermissionError(13, "The process cannot access the file")
+        real(src, dst)
+
+    monkeypatch.setattr(os, "replace", locked)
+    code, result = gen(capsys, project, tmp_path / "out")
+    assert code == 2 and result["diagnostics"][0]["code"] == "OUTPUT_LOCKED"
+    assert "Word" in result["diagnostics"][0]["message"] and result["diagnostics"][0]["hint"]
+    assert not list((tmp_path / "out").rglob("*.docx"))
+
+
+def test_previous_document_open_in_word_is_warned_about(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out = tmp_path / "out"
+    _, first = gen(capsys, project, out)
+    v10 = Path(first["outputs"][0])
+    (v10.parent / ("~$" + v10.name[2:])).write_bytes(b"owner file")  # what Word leaves next to an open document
+    code, second = gen(capsys, project, out, "--force")
+    assert code == 0 and Path(second["outputs"][0]).is_file()
+    warning = next(d for d in second["diagnostics"] if d["code"] == "PREDECESSOR_OPEN")
+    assert warning["severity"] == "warning" and "unsaved" in warning["message"]
+
+
+def test_unexpected_failures_say_what_failed(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def boom(**_: Any) -> Any:
+        raise KeyError("lineage")
+
+    monkeypatch.setattr("pbip_documenter.cli_v1.make_plan", boom)
+    code, result = gen(capsys, project, tmp_path / "out")
+    assert code == 5 and result["diagnostics"][0]["code"] == "UNEXPECTED_ERROR"
+    assert "KeyError" in result["diagnostics"][0]["message"] and "lineage" in result["diagnostics"][0]["message"]

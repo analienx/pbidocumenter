@@ -123,16 +123,22 @@ def read_meta(path: Path) -> tuple[dict[str, Any] | None, str]:
             for info in package.infolist():
                 if not re.fullmatch(r"customXml/item\d+\.xml", info.filename) or info.file_size > _MAX_PART:
                     continue
-                root = etree.fromstring(package.read(info), _parser())
+                try:
+                    root = etree.fromstring(package.read(info), _parser())
+                except etree.XMLSyntaxError:
+                    continue  # somebody else's damaged part, not ours
                 if root.tag != f"{{{NS}}}pbipd":
                     continue
-                meta = json.loads(root.text or "")
+                try:
+                    meta = json.loads(root.text or "")
+                except ValueError:
+                    return None, document  # our own part is damaged: continue as for a document without metadata
                 if isinstance(meta, dict) and isinstance(meta.get("schema"), int) and meta["schema"] > SCHEMA:
                     raise UnsupportedMetadata(str(path.name))
                 return (meta if _valid(meta) else None), document
     except UnsupportedMetadata:
         raise
-    except (zipfile.BadZipFile, KeyError, OSError, etree.XMLSyntaxError, ValueError) as error:
+    except (zipfile.BadZipFile, KeyError, OSError, ValueError) as error:
         raise PackageError(str(path.name)) from error
     return None, document
 

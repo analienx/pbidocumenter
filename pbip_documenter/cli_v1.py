@@ -12,6 +12,7 @@ import io
 import json
 import re
 import sys
+import traceback
 from collections.abc import Sequence
 from importlib import metadata
 from pathlib import Path
@@ -23,7 +24,7 @@ from pbip_documenter.cli_artifacts import artifact_record, file_sha256, manifest
 from pbip_documenter.cli_validation import SCHEMA_VERSION, diagnostic, inventory, source_fingerprint, validate_project
 from pbip_documenter.config import VERSION
 from pbip_documenter.continuity import package as continuity_package
-from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan
+from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan, open_in_word
 
 COMMANDS = {"generate", "validate", "inspect", "doctor"}
 EXIT_OK = 0
@@ -218,6 +219,10 @@ def _plan_all(
         if plan.status == "current":
             problems.append(diagnostic("SOURCE_UNCHANGED", "info",
                                        "Documentation is already current; no new version generated", project.name))
+        if plan.previous and open_in_word(plan.previous.path):
+            problems.append(diagnostic("PREDECESSOR_OPEN", "warning",
+                                       "The previous document is open in Word; unsaved edits are not carried",
+                                       plan.previous.path.name))
         plans.append(plan)
     return plans, problems
 
@@ -300,9 +305,11 @@ def _run_generate(
             legacy_args += ["--logo", str(args.logo)]
         if args.no_overwrite:
             legacy_args += ["--no-overwrite"]
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        captured = io.StringIO()
+        with contextlib.redirect_stdout(captured), contextlib.redirect_stderr(io.StringIO()):
             code = cli.main(legacy_args)
         if code:
+            coded = re.search(r"ERROR \[([A-Z_]+)\]: (.*)", captured.getvalue())
             if code == EXIT_VALIDATION and plan.previous and file_sha256(plan.previous.path) != plan.previous.sha256:
                 return EXIT_VALIDATION, outputs, [
                     diagnostic("PREDECESSOR_CHANGED", "error", "Previous document changed during generation",
@@ -312,8 +319,12 @@ def _run_generate(
                 return EXIT_VALIDATION, outputs, [
                     diagnostic("SOURCE_CHANGED", "error", "Source changed during generation", project.name)
                 ], artifacts
+            if coded and code == EXIT_USAGE:  # a specific, actionable refusal from the generator
+                return EXIT_USAGE, outputs, [diagnostic(coded.group(1), "error", coded.group(2).strip())], artifacts
+            reason = coded.group(2).strip() if coded else ""
             return EXIT_INTERNAL, outputs, [
-                diagnostic("GENERATION_FAILED", "error", f"Generation failed for {project.name}")
+                diagnostic("GENERATION_FAILED", "error", f"Generation failed for {project.name}"
+                           + (f": {reason}" if reason else ""))
             ], artifacts
         if not document.is_file() or document.stat().st_size <= 0:
             return EXIT_INTERNAL, outputs, [
@@ -432,10 +443,13 @@ def main(argv: Sequence[str] | None = None) -> int:
                 "continuity": [plan.report() for plan in plans]}
                if args.command == "generate" else {}),
         )
-    except (OSError, ValueError, TypeError, RuntimeError):
+    except Exception as error:  # the contract promises a JSON result and an exit code, never a raw traceback
+        if not args.json:
+            traceback.print_exc()
         payload = _result(
             args.command, EXIT_INTERNAL, projects=[], outputs=[],
-            diagnostics=[diagnostic("UNEXPECTED_ERROR", "error", "Processing failed; inspect input source and environment")],
+            diagnostics=[diagnostic("UNEXPECTED_ERROR", "error",
+                                    f"Processing failed ({type(error).__name__}): {str(error)[:300]}")],
         )
     _format(payload, json_output=args.json)
     return int(payload["exit_code"])

@@ -426,6 +426,12 @@ def make_plan(
     return plan
 
 
+def open_in_word(path: Path) -> bool:
+    """Word keeps a hidden owner file (``~$`` plus the file name) beside a document while it is open."""
+    name = path.name
+    return any((path.parent / f"~${rest}").exists() for rest in (name, name[2:]))
+
+
 def check_replaceable(path: Path, *, no_overwrite: bool) -> ContinuityError | None:
     """An existing output may only be replaced when it is an unedited generated document."""
     if no_overwrite or not path.exists() or package.is_unedited(path):
