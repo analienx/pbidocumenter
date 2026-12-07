@@ -22,8 +22,34 @@ def _clear_template_body(doc: typing.Any) -> typing.Any:
     return doc
 
 
+def _set_header_ids(doc: typing.Any, document_id: str, cmdb_id: str) -> None:
+    """Fill the template header's "Document ID:" and "CMDB ID:" boxes (merged cells repeat in ``row.cells``)."""
+    values = {"Document ID": document_id, "CMDB ID": cmdb_id}
+    for sec in doc.sections:
+        if not sec.header.tables:
+            continue
+        for row in sec.header.tables[0].rows:
+            cells: list[typing.Any] = []
+            for cell in row.cells:
+                if all(cell._tc is not seen._tc for seen in cells):
+                    cells.append(cell)
+            label = cells[0].text.strip().rstrip(":").strip()
+            if label in values and len(cells) > 1:
+                p = cells[1].paragraphs[0]
+                p.clear()
+                p.alignment = WD_ALIGN_PARAGRAPH.LEFT
+                run = p.add_run(values[label])
+                run.font.name = "Arial"
+                run.font.size = Pt(8)
+        break
+
+
 def _update_template_header(
-    doc: typing.Any, report_name: typing.Any, doc_id: typing.Any = "", cmdb_id: typing.Any = ""
+    doc: typing.Any,
+    report_name: typing.Any,
+    doc_id: typing.Any = "",
+    cmdb_id: typing.Any = "",
+    version: str = "1.0",
 ) -> typing.Any:
     for sec in doc.sections:
         hdr = sec.header
@@ -31,6 +57,12 @@ def _update_template_header(
             continue
         for row in hdr.tables[0].rows:
             for cell in row.cells:
+                for p in cell.paragraphs:
+                    # The template prints a fixed "Revision: 1.0" on every page; keep it true to the document.
+                    if p.runs and p.text.strip().startswith("Revision:"):
+                        p.runs[0].text = f"Revision: {version}"
+                        for extra in p.runs[1:]:
+                            extra.text = ""
                 if "Specification for:" in cell.text or "Specification for" in cell.text:
                     for p in cell.paragraphs:
                         p.clear()

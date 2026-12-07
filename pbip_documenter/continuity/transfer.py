@@ -19,7 +19,6 @@ from pbip_documenter.continuity.fields import W_P, W_SDT
 
 _R_NS = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
 _W14 = "{http://schemas.microsoft.com/office/word/2010/wordml}"
-_W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 _UNSUPPORTED = ("w:object", "w:control", "w:altChunk", "w:subDoc", "w:footnoteReference", "w:endnoteReference")
 _DROP = ("w:bookmarkStart", "w:bookmarkEnd", "w:commentRangeStart", "w:commentRangeEnd", "w:permStart",
          "w:permEnd", "w:proofErr")
@@ -58,10 +57,9 @@ def _unsupported_reason(item: Any, src: Any) -> str | None:
 def _list_style(src: Any, num_id: str | None) -> str:
     try:
         numbering = src.part.numbering_part.element
-        ns = {"w": _W_NS}
-        abstract = numbering.xpath(f'w:num[@w:numId="{num_id}"]/w:abstractNumId/@w:val', namespaces=ns)
-        fmt = numbering.xpath(f'w:abstractNum[@w:abstractNumId="{abstract[0]}"]/w:lvl[@w:ilvl="0"]/w:numFmt/@w:val',
-                              namespaces=ns)
+        # python-docx's xpath already binds the w: prefix
+        abstract = numbering.xpath(f'w:num[@w:numId="{num_id}"]/w:abstractNumId/@w:val')
+        fmt = numbering.xpath(f'w:abstractNum[@w:abstractNumId="{abstract[0]}"]/w:lvl[@w:ilvl="0"]/w:numFmt/@w:val')
         return "List Bullet" if fmt[0] == "bullet" else "List Number"
     except (KeyError, NotImplementedError, IndexError):
         return "List Bullet"
@@ -99,9 +97,19 @@ def _clean(item: Any, src: Any, dst: Any, style_ids: set[str], names: dict[str, 
         if numbering is None:
             continue
         num_id = numbering.find(qn("w:numId"))
-        wanted = _list_style(src, num_id.get(qn("w:val")) if num_id is not None else None)
+        num_value = num_id.get(qn("w:val")) if num_id is not None else None
         pr.remove(numbering)
-        if pr.find(qn("w:pStyle")) is None and wanted in names:
+        if num_value == "0":  # Word's way of saying "not a list"
+            continue
+        wanted = _list_style(src, num_value)
+        level = numbering.find(qn("w:ilvl"))
+        depth = int(level.get(qn("w:val")) or 0) if level is not None and (level.get(qn("w:val")) or "0").isdigit() else 0
+        if depth and f"{wanted} {depth + 1}" in names:
+            wanted = f"{wanted} {depth + 1}"
+        if wanted in names:
+            # Word marks list items "List Paragraph"; only the destination's own list style carries a bullet or number.
+            for old in pr.findall(qn("w:pStyle")):
+                pr.remove(old)
             style = OxmlElement("w:pStyle")
             style.set(qn("w:val"), names[wanted])
             pr.insert(0, style)

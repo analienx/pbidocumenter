@@ -41,7 +41,7 @@ from pbip_documenter.docx_render.tables import (
     obs_card,
     prop_table,
 )
-from pbip_documenter.docx_render.template import _clear_template_body, _update_template_header
+from pbip_documenter.docx_render.template import _clear_template_body, _set_header_ids, _update_template_header
 from pbip_documenter.docx_render.typography import (
     _remove_unnecessary_breaks,
     _run,
@@ -927,7 +927,9 @@ def build_doc(
         print(f"  Using template: {template_path}")
         doc = Document(template_path)
         _clear_template_body(doc)
-        _update_template_header(doc, report_name, rpt.get("logical_id", ""), sm.get("logical_id", ""))
+        _update_template_header(
+            doc, report_name, rpt.get("logical_id", ""), sm.get("logical_id", ""), version=continuity.version
+        )
         # Capture template header/footer refs immediately while intact —
         # before any section breaks overwrite them.
 
@@ -956,8 +958,8 @@ def build_doc(
         [
             ("Solution / Report Name", report_name),
             ("Project / CMDB ID", rpt.get("logical_id", "\u2014")),
-            ("Version", continuity.version),
             ("CMDB ID", "[To be confirmed]"),
+            ("Version", continuity.version),
             ("Document Date", datetime.now().strftime("%Y-%m-%d")),
             ("Document Owner", "[To be confirmed]"),
             ("Business Owner", "[To be confirmed]"),
@@ -1847,6 +1849,8 @@ def build_doc(
     )
 
     continuity.finish(doc)
+    if template_path:  # the header repeats the IDs, so it must follow the carried-forward owner value
+        _set_header_ids(doc, rpt.get("logical_id", ""), continuity.field_text(doc, "doc.cmdb_id"))
     _remove_unnecessary_breaks(doc)
     bookmark_navigation_targets(doc)
     return doc

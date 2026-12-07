@@ -454,6 +454,12 @@ class Context:
         if self.inherit is not None:
             self._anchor = doc.add_paragraph()._p
 
+    def field_text(self, doc: Any, key: str) -> str:
+        """Current text of an owner field in ``doc`` (empty when its place is missing)."""
+        field = next(f for f in FIELDS if f.key == key)
+        target = locate(regions(doc), field.places[0])
+        return content_text(target.items) if target else ""
+
     def finish(self, doc: Any) -> None:
         carried: set[str] = set()
         if self.inherit is not None:

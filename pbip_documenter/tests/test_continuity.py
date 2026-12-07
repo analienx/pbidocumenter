@@ -12,12 +12,12 @@ from typing import Any
 
 import pytest
 from docx import Document
-from docx.oxml import OxmlElement
+from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import qn
 
 from pbip_documenter import bootstrap, cli
 from pbip_documenter.continuity import package
-from pbip_documenter.continuity.fields import Place, content_text, locate, regions
+from pbip_documenter.continuity.fields import Place, content_text, locate, regions, section_hashes
 from pbip_documenter.continuity.transfer import notice, transfer
 from pbip_documenter.docx_render.tables import _add_hyperlink
 from pbip_documenter.tests.helpers import add_table, mini_project
@@ -28,6 +28,9 @@ OWNER = Place("row", "Document control", "Document Owner")
 REFRESH = Place("row", "2.2 Connectivity and refresh", "Refresh schedule")
 PURPOSE = Place("block", "1.1 Purpose")
 SCOPE = Place("block", "Business scope")
+CMDB = Place("row", "Document control", "CMDB ID")
+W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
+MC_NS = "http://schemas.openxmlformats.org/markup-compatibility/2006"
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 )
@@ -399,3 +402,66 @@ def test_unsupported_image_format_is_left_behind_not_a_crash() -> None:
     paragraph._p.append(run)
     clones, skipped = transfer([paragraph._p], src, dst, "1.0")
     assert skipped == 1 and "image in an unsupported format" in clones[0].xpath("string(.)")
+
+
+def test_page_header_follows_the_owners_cmdb_id(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def header(path: Path) -> str:
+        rows = Document(str(path)).sections[0].header.tables[0].rows
+        return " | ".join(cell.text for row in rows for cell in row.cells)
+
+    out = tmp_path / "out"
+    _, first = gen(capsys, project, out)
+    v10 = Path(first["outputs"][0])
+    assert "[To be confirmed]" in header(v10) and "Revision: 1.0" in header(v10)
+    edit(v10, v10, {CMDB: ["CI0012345"]})
+    _, second = gen(capsys, project, out, "--force")
+    text = header(Path(second["outputs"][0]))
+    assert "CI0012345" in text and "Revision: 1.1" in text and "[To be confirmed]" not in text.split("CMDB ID:")[1]
+
+
+def test_text_box_copies_added_by_word_are_not_counted_as_text() -> None:
+    """Word saves every text box twice (DrawingML plus a VML fallback); both are one piece of text."""
+    paragraph = parse_xml(
+        f'<w:p xmlns:w="{W_NS}" xmlns:mc="{MC_NS}"><w:r><w:t>Label</w:t></w:r><mc:AlternateContent>'
+        "<mc:Choice><w:r><w:t>Box</w:t></w:r></mc:Choice>"
+        "<mc:Fallback><w:r><w:t>Box</w:t></w:r></mc:Fallback></mc:AlternateContent></w:p>"
+    )
+    assert content_text([paragraph]) == "LabelBox"
+
+
+def test_whitespace_reflow_by_word_is_not_an_edit() -> None:
+    def fingerprint(text: str) -> str:
+        doc = Document()
+        doc.add_heading("Report page — Stores", level=2)
+        doc.add_paragraph(text)
+        return section_hashes(regions(doc))["Report page — Stores"]
+
+    assert fingerprint("Sales per Active Bar") == fingerprint("Sales per ActiveBar")  # Word dropped a space
+    assert fingerprint("Sales per Active Bar") != fingerprint("Sales per Passive Bar")  # a changed word is an edit
+
+
+def test_word_list_items_keep_their_bullets_and_levels() -> None:
+    src, dst = Document(), Document()
+    numbering = src.part.numbering_part.element
+    for num_id, fmt in (("91", "bullet"), ("92", "decimal")):
+        numbering.append(parse_xml(
+            f'<w:abstractNum xmlns:w="{W_NS}" w:abstractNumId="{num_id}"><w:lvl w:ilvl="0"><w:numFmt w:val="{fmt}"/>'
+            "</w:lvl></w:abstractNum>"))
+        numbering.append(parse_xml(
+            f'<w:num xmlns:w="{W_NS}" w:numId="{num_id}"><w:abstractNumId w:val="{num_id}"/></w:num>'))
+
+    def item(text: str, num_id: str, level: int) -> Any:
+        paragraph = src.add_paragraph(text, style="List Paragraph")  # what Word calls every list item
+        paragraph._p.get_or_add_pPr().append(parse_xml(
+            f'<w:numPr xmlns:w="{W_NS}"><w:ilvl w:val="{level}"/><w:numId w:val="{num_id}"/></w:numPr>'))
+        return paragraph._p
+
+    clones, skipped = transfer([item("a", "91", 0), item("b", "91", 1), item("c", "92", 0), item("d", "0", 0)],
+                               src, dst, "1.0")
+    names = {style.style_id: style.name for style in dst.styles}
+    used = [names[c.find(qn("w:pPr")).find(qn("w:pStyle")).get(qn("w:val"))] for c in clones]
+    assert skipped == 0
+    assert used == ["List Bullet", "List Bullet 2", "List Number", "List Paragraph"]
+    assert all(c.find(qn("w:pPr")).find(qn("w:numPr")) is None for c in clones)

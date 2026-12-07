@@ -7,6 +7,7 @@ documents produced by this version and by earlier versions.
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
@@ -99,18 +100,30 @@ def norm(text: str) -> str:
     return " ".join(text.split())
 
 
+MC_FALLBACK = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback"
+
+
+def _descend(element: Any, tag: str) -> Iterator[Any]:
+    """Elements named ``tag`` in ``element`` (itself included), skipping the VML copies Word adds to text boxes."""
+    if element.tag == tag:
+        yield element
+    for child in element.iterchildren():
+        if child.tag != MC_FALLBACK:
+            yield from _descend(child, tag)
+
+
 def text_of(element: Any) -> str:
-    return "".join(t.text or "" for t in element.iter(W_T))
+    return "".join(t.text or "" for t in _descend(element, W_T))
 
 
 def content_text(items: list[Any]) -> str:
     """Normalised visible text, one line per non-empty paragraph, ignoring review markers."""
-    lines = [norm(text_of(p)) for item in items for p in item.iter(W_P)]
+    lines = [norm(text_of(p)) for item in items for p in _descend(item, W_P)]
     return "\n".join(line for line in lines if line and not line.startswith(MARKER))
 
 
 def has_marker(items: list[Any]) -> bool:
-    return any(norm(text_of(p)).startswith(MARKER) for item in items for p in item.iter(W_P))
+    return any(norm(text_of(p)).startswith(MARKER) for item in items for p in _descend(item, W_P))
 
 
 def has_tracked_changes(items: list[Any]) -> bool:
@@ -244,5 +257,6 @@ def section_hashes(found: list[Region]) -> dict[str, str]:
             f"{e.get('x')},{e.get('y')},{e.get('cx')},{e.get('cy')};"
             for item in region.items for e in item.iter(qn("a:off"), qn("a:ext"))
         )
-        hashes[region.text] = sha256_text(content_text(region.items) + "|" + geometry)
+        squeezed = "".join(content_text(region.items).split())
+        hashes[region.text] = sha256_text(squeezed + "|" + geometry)
     return hashes
