@@ -58,11 +58,15 @@ Each project gets its own directory, document and optional manifest. Any source-
 
 Explicit templates must be valid Word DOCX archives; unsupported logo file extensions and invalid output extensions are rejected early. The historical command remains compatible.
 
+### Release check in real Word
+
+CI cannot prove how Word itself treats a saved document, so continuity has an opt-in check that drives a real Word: `python scripts/word_release_check/check.py` (Windows, Word and PowerShell 7; it prints `SKIPPED` and exits 0 elsewhere). It fills every owner area in Word in several ways, regenerates across versions, retypes headings and labels, deletes review lines and compares what arrives, then reports `ALL PASS` or the failed checks (exit 1). Word runs as its own process on temporary copies; a Word you already have open is never touched. Run it before a release that changes continuity or the document layout.
+
 ### Terminal output
 
 Without `--json`, results are laid out for people: a badge per project (`NEW`, `UPDATED v1.0 -> v1.1`, `UP TO DATE`), the saved path, what was carried forward, an aligned list of areas to review with the reason for each, one `Next` instruction and a footer with counts and elapsed time. The same layout is printed everywhere; only the styling adapts to the stream:
 
-- **Colour** only on an interactive terminal. `NO_COLOR=1` turns it off; `FORCE_COLOR=1` turns it on for standard output even when piped (`NO_COLOR` wins if both are set). A pipe or file never contains escape codes.
+- **Colour** only on an interactive terminal. `NO_COLOR=1` turns it off; `FORCE_COLOR=1` turns it on for standard output even when piped (`NO_COLOR` wins if both are set). Unless forced, a pipe or file never contains escape codes.
 - **Symbols** (`√ × → ·` and the block-letter banner) only where the console encoding can show them; a code page such as cp437 or cp1252 gets ASCII (`+ x -> |`). A character the stream cannot encode is replaced, never raised.
 - **Width**: review reasons wrap to the terminal on a console and are never wrapped when piped, so logs stay greppable.
 
