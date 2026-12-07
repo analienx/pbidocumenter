@@ -12,6 +12,7 @@ from docx import Document
 from copiloter import PbipProject
 from pbip_documenter import bootstrap, cli
 from pbip_documenter.cli_validation import source_fingerprint
+from pbip_documenter.tests.helpers import managed_docx
 
 
 def model_project(root: Path, name: str) -> Path:
@@ -88,12 +89,19 @@ def test_multi_project_preview_and_generation_with_evidence(
         assert stored["schema_version"] == "1.0"
         assert len(stored["source_sha256"]) == 64
 
+    # Unchanged source and settings: the documentation is already current, nothing is rewritten.
     original = {p: Path(p).read_bytes() for p in data["outputs"]}
-    code, failure = command(capsys, [
+    code, current = command(capsys, [
         "generate", str(root), "--output-dir", str(outdir), "--manifest", "--no-overwrite"
     ])
-    assert code == 2
-    assert all(d["code"] == "OUTPUT_EXISTS" for d in failure["diagnostics"])
+    assert code == 0 and current["outputs"] == []
+    assert {c["status"] for c in current["continuity"]} == {"current"}
+    assert {d["code"] for d in current["diagnostics"]} == {"SOURCE_UNCHANGED"}
+    assert {p: Path(p).read_bytes() for p in data["outputs"]} == original
+
+    # --force writes the next version beside the first one; the first is never touched.
+    code, forced = command(capsys, ["generate", str(root), "--output-dir", str(outdir), "--force"])
+    assert code == 0 and all(p.endswith("_v1.1.docx") for p in forced["outputs"])
     assert {p: Path(p).read_bytes() for p in data["outputs"]} == original
 
 
@@ -214,8 +222,8 @@ def test_input_mutation_during_word_render_cannot_publish_stale_document(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = model_project(tmp_path, "Mutable")
-    output = tmp_path / "already-valid.docx"
-    output.write_bytes(b"PREVIOUS-VALID-WORD-FILE")
+    output = managed_docx(tmp_path / "already-valid.docx")
+    previous_bytes = output.read_bytes()
     table = next(project.rglob("Fact.tmdl"))
 
     class MutatingDocument:
@@ -227,5 +235,5 @@ def test_input_mutation_during_word_render_cannot_publish_stale_document(
     code, result = command(capsys, ["generate", str(project), "--output", str(output)])
     assert code == 3
     assert any(item["code"] == "SOURCE_CHANGED" for item in result["diagnostics"])
-    assert output.read_bytes() == b"PREVIOUS-VALID-WORD-FILE"
+    assert output.read_bytes() == previous_bytes
     assert not list(tmp_path.glob(".pbipdoc-*.docx"))

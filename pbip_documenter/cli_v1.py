@@ -19,9 +19,11 @@ from typing import Any, NoReturn
 from zipfile import BadZipFile, ZipFile
 
 from copiloter import PbipProject, _resolve_reports_dir
-from pbip_documenter.cli_artifacts import artifact_record, manifest_path, write_manifest
+from pbip_documenter.cli_artifacts import artifact_record, file_sha256, manifest_path, write_manifest
 from pbip_documenter.cli_validation import SCHEMA_VERSION, diagnostic, inventory, source_fingerprint, validate_project
 from pbip_documenter.config import VERSION
+from pbip_documenter.continuity import package as continuity_package
+from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan
 
 COMMANDS = {"generate", "validate", "inspect", "doctor"}
 EXIT_OK = 0
@@ -65,6 +67,10 @@ def _parser() -> argparse.ArgumentParser:
             p.add_argument("--dry-run", action="store_true", help="Preview destinations without writing files")
             p.add_argument("--no-overwrite", action="store_true", help="Reject existing documents or manifests")
             p.add_argument("--manifest", action="store_true", help="Write source and DOCX SHA-256 evidence beside output")
+            p.add_argument("--previous", type=Path, help="Previous generated DOCX to carry owner content from")
+            p.add_argument("--fresh", action="store_true", help="Ignore any previous document; generate version 1.0")
+            p.add_argument("--force", action="store_true", help="Regenerate even if source and settings are unchanged")
+            p.add_argument("--document-version", help="Explicit document version, for example 2.0")
         elif command == "inspect":
             p.add_argument("--details", action="store_true", help="Show model table and report page names (no source code)")
     doctor = sub.add_parser("doctor", help="Check basic installed CLI and document dependencies")
@@ -119,6 +125,14 @@ def _format(payload: dict[str, Any], *, json_output: bool) -> None:
         print(f"  {finding['severity'].upper()} [{finding['code']}]: {finding['message']}")
         if finding.get("hint"):
             print(f"    Next: {finding['hint']}")
+    for item in payload.get("continuity", []):
+        counts = item.get("contributions")
+        if item["status"] == "current":
+            print(f"  {item['project']}: documentation is already current (version {item['output_version']})")
+        elif counts:
+            print(f"  {item['project']}: version {item['previous_version']} -> {item['output_version']}; "
+                  f"{counts['carried']} carried, {counts['needs_review']} to review, "
+                  f"{counts['not_carried']} not carried")
     if payload.get("dry_run"):
         for path in payload.get("planned_outputs", []):
             print(f"  Planned (no files written): {path}")
@@ -142,22 +156,24 @@ def _result(command: str, exit_code: int, **fields: Any) -> dict[str, Any]:
 
 def _preflight(
     command: str, args: argparse.Namespace
-) -> tuple[list[PbipProject], list[dict[str, Any]], list[dict[str, str]], int]:
+) -> tuple[list[PbipProject], list[dict[str, Any]], list[dict[str, str]], int, list[dict[str, Any]]]:
     projects, discovery = _discover(args.reports_dir)
     if discovery:
-        return [], [], discovery, EXIT_USAGE
+        return [], [], discovery, EXIT_USAGE, []
     results: list[dict[str, Any]] = []
+    summaries: list[dict[str, Any]] = []
     for project in projects:
         # Capture stray output from optional parsers so --json is never polluted.
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             validation, summary = validate_project(project, strict=args.strict)
+        summaries.append(summary)
         if command == "inspect":
             validation["inventory"] = inventory(summary, details=args.details)
         if command in {"inspect", "generate"}:
             validation["source_sha256"] = source_fingerprint(project)
         results.append(validation)
     code = EXIT_VALIDATION if any(not item["valid"] for item in results) else EXIT_OK
-    return projects, results, [], code
+    return projects, results, [], code, summaries
 
 
 def _generation_paths(projects: list[PbipProject], args: argparse.Namespace) -> list[str]:
@@ -172,8 +188,42 @@ def _generation_paths(projects: list[PbipProject], args: argparse.Namespace) -> 
     return paths
 
 
+def _plan_all(
+    args: argparse.Namespace, projects: list[PbipProject], results: list[dict[str, Any]],
+    summaries: list[dict[str, Any]],
+) -> tuple[list[Plan], list[dict[str, str]]]:
+    """Plan every project before anything is written, so one ambiguity stops the whole batch."""
+    base = args.output_dir.expanduser().resolve() if args.output_dir else Path.cwd() / "Exported Documents"
+    explicit = args.output.expanduser().resolve() if args.output else None
+    plans: list[Plan] = []
+    problems: list[dict[str, str]] = []
+    from pbip_documenter.cli import find_template
+
+    found = find_template(args.template)
+    template = Path(found) if found else None  # same resolution as the generator, or fingerprints diverge
+    for project, result, summary in zip(projects, results, summaries, strict=True):
+        try:
+            plan = make_plan(
+                project_name=project.name, summary=summary, source_sha256=result["source_sha256"], mode=args.mode,
+                template=template, logo=args.logo, search_dir=explicit.parent if explicit else base / project.name,
+                explicit_output=explicit, previous=args.previous.expanduser().resolve() if args.previous else None,
+                fresh=args.fresh, force=args.force, document_version=args.document_version,
+            )
+            blocked = None if plan.status == "current" else check_replaceable(plan.output, no_overwrite=args.no_overwrite)
+            if blocked:
+                raise blocked
+        except ContinuityError as error:
+            problems.append(diagnostic(error.code, "error", error.message, error.file or project.name))
+            continue
+        if plan.status == "current":
+            problems.append(diagnostic("SOURCE_UNCHANGED", "info",
+                                       "Documentation is already current; no new version generated", project.name))
+        plans.append(plan)
+    return plans, problems
+
+
 def _generate_precheck(
-    args: argparse.Namespace, projects: list[PbipProject], paths: list[str]
+    args: argparse.Namespace, projects: list[PbipProject], paths: list[str], plans: list[Plan]
 ) -> list[dict[str, str]]:
     problems: list[dict[str, str]] = []
     if args.output and args.output_dir:
@@ -207,7 +257,10 @@ def _generate_precheck(
     if len({str(Path(path)).casefold() if sys.platform == "win32" else path for path in paths}) != len(paths):
         problems.append(diagnostic("DUPLICATE_OUTPUT", "error", "Multiple projects resolve to the same output path"))
     if args.no_overwrite:
+        current = {path for path, plan in zip(paths, plans, strict=False) if plan.status == "current"}
         for path in paths:
+            if path in current:
+                continue  # nothing will be written for an already-current project
             docx = Path(path)
             targets = (docx, manifest_path(docx)) if args.manifest else (docx,)
             for target in targets:
@@ -218,7 +271,7 @@ def _generate_precheck(
 
 def _run_generate(
     args: argparse.Namespace, projects: list[PbipProject],
-    results: list[dict[str, Any]], paths: list[str]
+    results: list[dict[str, Any]], paths: list[str], plans: list[Plan],
 ) -> tuple[int, list[str], list[dict[str, str]], list[dict[str, Any]]]:
     from pbip_documenter import cli
 
@@ -229,12 +282,18 @@ def _run_generate(
 
     outputs: list[str] = []
     artifacts: list[dict[str, Any]] = []
-    for project, result, raw_path in zip(projects, results, paths, strict=True):
+    for project, result, raw_path, plan in zip(projects, results, paths, plans, strict=True):
+        if plan.status == "current":
+            continue
         document = Path(raw_path)
         legacy_args = [
             str(project.project_dir), "--mode", args.mode, "--output", str(document),
-            "--expect-source-sha256", result["source_sha256"],
+            "--expect-source-sha256", result["source_sha256"], "--document-version", plan.version,
         ]
+        if plan.previous:
+            legacy_args += ["--previous", str(plan.previous.path), "--expect-previous-sha256", plan.previous.sha256]
+        else:
+            legacy_args += ["--fresh"]
         if args.template:
             legacy_args += ["--template", str(args.template)]
         if args.logo:
@@ -244,6 +303,11 @@ def _run_generate(
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             code = cli.main(legacy_args)
         if code:
+            if code == EXIT_VALIDATION and plan.previous and file_sha256(plan.previous.path) != plan.previous.sha256:
+                return EXIT_VALIDATION, outputs, [
+                    diagnostic("PREDECESSOR_CHANGED", "error", "Previous document changed during generation",
+                               project.name)
+                ], artifacts
             if code == EXIT_VALIDATION:
                 return EXIT_VALIDATION, outputs, [
                     diagnostic("SOURCE_CHANGED", "error", "Source changed during generation", project.name)
@@ -263,6 +327,7 @@ def _run_generate(
             document, project=project.name, source_sha256=result["source_sha256"],
             mode=args.mode, parser=result["parser"]
         )
+        record["document_version"] = plan.version
         if args.manifest:
             sidecar = manifest_path(document)
             write_manifest(sidecar, record, no_overwrite=args.no_overwrite)
@@ -270,6 +335,18 @@ def _run_generate(
         artifacts.append(record)
         outputs.append(str(document.resolve()))
     return EXIT_OK, outputs, [], artifacts
+
+
+def _finish_report(plan: Plan, document: Path) -> None:
+    """Replace the planning-time estimate with what the generator actually wrote."""
+    if plan.inherit is None or plan.status == "current":
+        return
+    try:
+        meta, _ = continuity_package.read_meta(document)
+    except continuity_package.PackageError:
+        return
+    if meta is not None:
+        plan.inherit.not_carried = int(meta.get("not_carried", 0))
 
 
 def _doctor(template: Path | None) -> dict[str, Any]:
@@ -328,21 +405,31 @@ def main(argv: Sequence[str] | None = None) -> int:
         return int(result["exit_code"])
 
     try:
-        projects, results, errors, code = _preflight(args.command, args)
+        projects, results, errors, code, summaries = _preflight(args.command, args)
         planned = _generation_paths(projects, args) if args.command == "generate" and projects else []
         artifacts: list[dict[str, Any]] = []
         outputs: list[str] = []
+        plans: list[Plan] = []
+        if args.command == "generate" and projects and code == EXIT_OK:
+            plans, plan_problems = _plan_all(args, projects, results, summaries)
+            errors.extend(plan_problems)
+            if len(plans) == len(projects):
+                planned = [str(plan.output.resolve()) for plan in plans]
         if args.command == "generate":
-            precheck = _generate_precheck(args, projects, planned) if projects else []
-            if precheck:
+            precheck = _generate_precheck(args, projects, planned, plans) if projects else []
+            blocking = [d for d in errors if d["severity"] == "error"]
+            if precheck or (blocking and code == EXIT_OK):
                 errors.extend(precheck)
                 code = EXIT_USAGE
-            elif code == EXIT_OK:
-                code, outputs, generation_errors, artifacts = _run_generate(args, projects, results, planned)
+            elif code == EXIT_OK and not args.dry_run:
+                code, outputs, generation_errors, artifacts = _run_generate(args, projects, results, planned, plans)
                 errors.extend(generation_errors)
+                for plan, path in zip(plans, planned, strict=True):
+                    _finish_report(plan, Path(path))
         payload = _result(
             args.command, code, projects=results, diagnostics=errors, outputs=outputs,
-            **({"planned_outputs": planned, "dry_run": args.dry_run, "artifacts": artifacts}
+            **({"planned_outputs": planned, "dry_run": args.dry_run, "artifacts": artifacts,
+                "continuity": [plan.report() for plan in plans]}
                if args.command == "generate" else {}),
         )
     except (OSError, ValueError, TypeError, RuntimeError):

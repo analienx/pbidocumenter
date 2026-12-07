@@ -24,7 +24,7 @@ Run the four core commands:
 
 | Command | Purpose | Main options |
 | :--- | :--- | :--- |
-| **generate** | Preflight PBIP/PBIR/TMDL and produce editable Word specifications using the established renderer | --mode default/full, --output, --output-dir, --dry-run, --manifest, --no-overwrite, --template, --logo, --strict, --json |
+| **generate** | Preflight PBIP/PBIR/TMDL and produce editable Word specifications using the established renderer | --mode default/full, --output, --output-dir, --dry-run, --manifest, --no-overwrite, --template, --logo, --strict, --json, --previous, --fresh, --force, --document-version |
 | **validate** | Diagnose recognizable malformed source files, including invalid PBIR pages/visuals and basic TMDL structural errors | --strict, --json |
 | **inspect** | Return counts of tables, measures, relationships, roles, report pages and visuals | --details, --strict, --json |
 | **doctor** | Check local runtime dependencies and optional template | --template, --json |
@@ -118,3 +118,32 @@ The optional --details includes table and page names, but never exports raw DAX 
 The [GitHub CI](../.github/workflows/ci.yml) verifies installed-package CLI commands on Linux and Windows. Existing acceptance also tests DOCX shape/connector integrity and actual PDF rendering. These tests validate the fictional public Contoso example, not arbitrary private projects.
 
 **Release boundary:** This initial CLI work does not imply that PyPI has been published. Protected tagged publication remains tracked by [issue #31](https://github.com/analienx/pbidocumenter/issues/31).
+
+## Living documentation: version continuity
+
+Run the same `generate` command for every release. Fill in the owner fields in Word and save normally; the next run finds the previous document, writes the next version and carries your content forward. Nothing else is required: no export, tags, add-in or metadata file.
+
+    pbip-documenter generate "./Sales" --mode full --output-dir "./Docs"      # Sales_..._full_v1.0.docx
+    (complete the owner fields in Word, save)
+    pbip-documenter generate "./Sales" --mode full --output-dir "./Docs"      # ..._v1.1.docx, content carried forward
+
+**What is carried.** Owner-maintained fields: document/business/technical owner, classification, CMDB ID, purpose, users, business scope, out of scope, assumptions, workspace, deployment path, refresh schedule/owner/gateway, access notes, references, support contacts and queue, organisation-specific support scenarios and maintenance activities. Text, lists, tables, hyperlinks and images are copied. Technical sections are always regenerated from the PBIP. Release-specific fields (related change, testing evidence, release notes) start empty each version. Revision history is appended, never rewritten, and a regeneration never marks a document as approved.
+
+**What is flagged.** If something an owner field depends on changed (pages, tables, data sources, connectivity or RLS roles), the carried content gets a red `[REVIEW: ...]` line. It stays in every later version until the owner deletes it in Word. Content that cannot be copied safely (embedded objects, charts) becomes a `[NOT CARRIED]` notice, and edits made inside generated technical sections are reported but not copied: the previous document is never modified, so it remains the recovery copy.
+
+**Finding the previous document.** Only the output folder (or the folder of `--output`) is searched, ignoring Word lock files. A document matches by embedded report logical ID (project name when none exists), so renaming files or folders is safe. The highest version wins; identical copies collapse; if several divergent edited copies share the latest version the run stops with `PREDECESSOR_AMBIGUOUS` and lists them: choose one with `--previous`. Documents made before this feature, or whose embedded data was stripped, are read by their headings and labels; anything not provably untouched is carried with a review line.
+
+| Option | Behaviour |
+| :--- | :--- |
+| `--previous PATH` | Continue from this document (it must belong to the same report) |
+| `--fresh` | Ignore any previous document and start at 1.0 |
+| `--force` | Generate the next version even if source and settings are unchanged |
+| `--document-version V` | Use an explicit `major.minor` version greater than the previous one |
+
+When source and generation settings (mode, template, logo) are unchanged, nothing is written and the result carries the info diagnostic `SOURCE_UNCHANGED`. The JSON result gains a `continuity` array (one object per project): status `initial`, `continue` or `current`, versions, counts of carried, review and not-carried contributions, and `review_items` as field keys with reasons. It never contains the business text. `--dry-run` produces the same plan without writing. In a portfolio, every project is planned before any is generated, so one ambiguous project stops the whole batch.
+
+**Overwrite protection.** Default file names include the version and are never replaced. An existing output is only replaced if it is an unedited generated document (its body still matches the hash embedded at generation). Edited documents, and files not generated by this version, are refused with `OUTPUT_EDITED`; a Save in Word counts as an edit.
+
+Diagnostics: `PREDECESSOR_AMBIGUOUS`, `PREDECESSOR_IDENTITY_MISMATCH`, `PREDECESSOR_METADATA_UNSUPPORTED`, `PREDECESSOR_UNREADABLE`, `PREDECESSOR_CHANGED` (the previous file was saved during generation), `PREDECESSOR_TRACKED_CHANGES` (accept or reject tracked changes first), `VERSION_INVALID`, `VERSION_NOT_INCREASING`, `VERSION_REQUIRED`, `OUTPUT_EDITED`, `SOURCE_UNCHANGED`.
+
+**Known limits.** Owner fields are found by their generated headings and row labels: a field whose heading or label the owner renamed is reported as not found rather than guessed. Numbered lists continue the destination list numbering. Edits to native diagrams and to generated tables are reported, not merged. Unsaved edits in an open Word window cannot be seen; close Word first.

@@ -38,6 +38,17 @@ REMEDIATION_HINTS = {
     "LOGO_INVALID": "Choose a PNG, JPEG or supported raster logo.",
     "OUTPUT_INVALID": "Provide a filename ending in .docx.",
     "OUTPUT_DIRECTORY_INVALID": "Choose an existing directory or a new path, not a file.",
+    "OUTPUT_EDITED": "Edited or non-generated Word files are never replaced: choose another --output or move the file.",
+    "PREDECESSOR_AMBIGUOUS": "Pass --previous with the document to continue from, or --fresh to start a new lineage.",
+    "PREDECESSOR_IDENTITY_MISMATCH": "Choose the previous document of this report, or use --fresh.",
+    "PREDECESSOR_METADATA_UNSUPPORTED": "Upgrade PBIP Documenter, or pass --fresh to ignore that document.",
+    "PREDECESSOR_UNREADABLE": "Open the previous document in Word and save it again, or pass --fresh.",
+    "PREDECESSOR_CHANGED": "The previous document was saved during generation. Close Word and retry.",
+    "PREDECESSOR_TRACKED_CHANGES": "Accept or reject the tracked changes in Word, save, and retry.",
+    "VERSION_INVALID": "Use a document version such as 1.3 or 2.0.",
+    "VERSION_NOT_INCREASING": "Choose a document version greater than the previous document's version.",
+    "VERSION_REQUIRED": "The previous version is not major.minor; pass --document-version.",
+    "SOURCE_UNCHANGED": "Use --force to regenerate anyway.",
 }
 
 

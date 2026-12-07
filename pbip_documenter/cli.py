@@ -7,14 +7,16 @@ from Power BI project (PBIP) files.
 
 import argparse
 import os
-import re
 import sys
 import tempfile
 import typing
 from collections.abc import Sequence
 from pathlib import Path
 
+from pbip_documenter.cli_artifacts import file_sha256
 from pbip_documenter.config import VERSION
+from pbip_documenter.continuity import package
+from pbip_documenter.continuity.plan import ContinuityError, check_replaceable, make_plan
 from pbip_documenter.dependencies import augmentation_enabled
 from pbip_documenter.services.document_service import build_doc
 
@@ -56,6 +58,22 @@ except ImportError:
     sys.exit(1)
 
 
+def find_template(explicit: typing.Any = None) -> str | None:
+    """The explicit template, else the first bundled default template."""
+    if explicit:
+        return str(explicit)
+    for name in [
+        "Design Specification Template.docx",
+        "Design_Specification_Roman_Template.docx",
+        "Design_Specification.docx",
+    ]:
+        for base in [BUNDLE_DIR, BUNDLE_DIR / "Templates"]:
+            candidate = base / name
+            if candidate.is_file():
+                return str(candidate)
+    return None
+
+
 def main(argv: Sequence[str] | None = None) -> typing.Any:
     """
     Main entry point for the CLI.
@@ -81,28 +99,19 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     ap.add_argument("--logo", type=str, default=None, help="Path to logo image for document header")
     ap.add_argument("--template", "-t", type=str, default=None, help="Path to Word template (.docx)")
     ap.add_argument("--no-overwrite", action="store_true", help="Refuse to replace an existing DOCX")
+    ap.add_argument("--previous", type=Path, default=None, help="Previous generated DOCX to carry owner content from")
+    ap.add_argument("--fresh", action="store_true", help="Ignore any previous document; generate version 1.0")
+    ap.add_argument("--force", action="store_true", help="Regenerate even when source and settings are unchanged")
+    ap.add_argument("--document-version", default=None, help="Explicit document version, for example 2.0")
     ap.add_argument("--expect-source-sha256", default=None, help=argparse.SUPPRESS)
+    ap.add_argument("--expect-previous-sha256", default=None, help=argparse.SUPPRESS)
     ap.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     args = ap.parse_args(argv)
 
     # Resolve reports directory
     REPORTS_DIR = _resolve_reports_dir(args.reports_dir)
 
-    # Find template if not specified
-    template_path = args.template
-    if not template_path:
-        for name in [
-            "Design Specification Template.docx",
-            "Design_Specification_Roman_Template.docx",
-            "Design_Specification.docx",
-        ]:
-            for base in [BUNDLE_DIR, BUNDLE_DIR / "Templates"]:
-                candidate = base / name
-                if candidate.is_file():
-                    template_path = str(candidate)
-                    break
-            if template_path:
-                break
+    template_path = find_template(args.template)
 
     _print_banner()
 
@@ -183,16 +192,43 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
 
             augmentation = build_augmentation_bundle(summary)
         print(f"  Completeness: {summary.get('completeness', {}).get('score', '?')}")
+
+        explicit = Path(args.output) if args.output else None
+        from pbip_documenter.cli_validation import source_fingerprint
+
+        try:
+            plan = make_plan(
+                project_name=proj.name, summary=summary, source_sha256=source_fingerprint(proj), mode=args.mode,
+                template=Path(template_path) if template_path else None, logo=Path(args.logo) if args.logo else None,
+                search_dir=explicit.parent if explicit else Path.cwd() / "Exported Documents" / proj.name,
+                explicit_output=explicit, previous=args.previous, fresh=args.fresh, force=args.force,
+                document_version=args.document_version,
+            )
+            if plan.status != "current":
+                blocked = check_replaceable(plan.output, no_overwrite=args.no_overwrite)
+                if blocked:
+                    raise blocked
+        except ContinuityError as error:
+            print(f"  ERROR [{error.code}]: {error.message}")
+            return 2
+        op = plan.output
+        if plan.status == "current":
+            print(f"  Documentation is already current (version {plan.version}): {op}\n")
+            generated += 1
+            continue
+        if args.expect_previous_sha256 and (plan.previous is None or plan.previous.sha256 != args.expect_previous_sha256):
+            print(f"  ERROR [PREDECESSOR_CHANGED]: Previous document changed before generation: {proj.name}")
+            return 3
+        if plan.previous:
+            print(f"  Continuing from version {plan.previous.version} -> {plan.version}: {plan.previous.path.name}")
         print(f"  Building {args.mode} document...")
 
-        doc = build_doc(summary, args.mode, args.logo, template_path, augmentation=augmentation)
-
-        # Determine output path
-        if args.output:
-            op = Path(args.output)
-        else:
-            proj_slug = re.sub(r"[^a-zA-Z0-9_-]", "_", proj.name)
-            op = Path.cwd() / "Exported Documents" / proj.name / f"{proj_slug}_DesignSpecification_{args.mode}.docx"
+        ctx = plan.context()
+        doc = build_doc(summary, args.mode, args.logo, template_path, augmentation=augmentation, continuity=ctx)
+        if plan.inherit:
+            counts = plan.report()["contributions"]
+            print(f"  Carried {counts['carried']} owner contribution(s); {counts['needs_review']} need review; "
+                  f"{counts['not_carried']} not carried")
 
         op.parent.mkdir(parents=True, exist_ok=True)
         if args.no_overwrite and op.exists():
@@ -204,6 +240,13 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         os.close(fd)
         try:
             doc.save(temporary_path)
+            package.stamp(Path(temporary_path), plan.meta(ctx))
+            if plan.previous and file_sha256(plan.previous.path) != plan.previous.sha256:
+                print(f"ERROR [PREDECESSOR_CHANGED]: Previous document changed during generation: {proj.name}")
+                return 3
+            if not args.no_overwrite and check_replaceable(op, no_overwrite=False):
+                print(f"ERROR [OUTPUT_EDITED]: Output was edited during generation: {op}")
+                return 2
             if args.expect_source_sha256:
                 # Detect edits made while Word was being assembled, BEFORE
                 # replacing a previous document with an inconsistent result.

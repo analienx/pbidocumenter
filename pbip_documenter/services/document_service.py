@@ -19,6 +19,7 @@ from pbip_documenter.analysis.lineage import insert_lineage_diagram
 from pbip_documenter.analysis.observations import generate_observations
 from pbip_documenter.analysis.schema import insert_star_schema
 from pbip_documenter.config import _SCHEMA_LANDSCAPE_MARGIN_CM, FONT, C
+from pbip_documenter.continuity.plan import Context
 from pbip_documenter.docx_render.navigation import add_navigation, bookmark_navigation_targets
 from pbip_documenter.docx_render.pagination import (
     _BLOCK_BUFFER_IN,
@@ -904,7 +905,10 @@ def build_doc(
     logo_path: typing.Any = None,
     template_path: typing.Any = None,
     augmentation: typing.Any = None,
+    continuity: typing.Any = None,
 ) -> typing.Any:
+    if continuity is None:
+        continuity = Context("1.0", None, mode)
     LOCAL_ONLY = os.environ.get("PBIP_DOCUMENTER_LOCAL_ONLY", "1").lower() not in ("0", "false", "no")
     if LOCAL_ONLY:
         augmentation = None
@@ -951,7 +955,8 @@ def build_doc(
         [
             ("Solution / Report Name", report_name),
             ("Project / CMDB ID", rpt.get("logical_id", "\u2014")),
-            ("Version", "1.0"),
+            ("Version", continuity.version),
+            ("CMDB ID", "[To be confirmed]"),
             ("Document Date", datetime.now().strftime("%Y-%m-%d")),
             ("Document Owner", "[To be confirmed]"),
             ("Business Owner", "[To be confirmed]"),
@@ -959,6 +964,7 @@ def build_doc(
             ("Related Change / Release", "[To be confirmed]"),
         ],
     )
+    continuity.mark_summary(doc)
 
     h1(doc, "1. Purpose and scope")
     callout(
@@ -978,11 +984,14 @@ def build_doc(
     suggested(doc, "List user groups, the pages they use, and decisions they make.")
     h2(doc, "1.3 In scope")
     total_m = sum(len(t.get("measures", [])) for t in tables)
-    suggested(
+    body(
         doc,
-        f"{len(pages)} pages \u2014 {', '.join(p.get('display_name', '?') for p in pages)}. "
+        f"Automatically documented coverage: {len(pages)} pages \u2014 "
+        f"{', '.join(p.get('display_name', '?') for p in pages)}. "
         f"{len(tables)} tables, {total_m} measures. Data from {len(set(sm.get('data_sources', [])))} source(s).",
     )
+    h3(doc, "Business scope")
+    suggested(doc, "Describe the business capabilities this solution covers, maintained by the document owner.")
     h2(doc, "1.4 Out of scope")
     # PBIP metadata does not establish business exclusions or deployment SLAs.
     # In particular, generic exclusions can contradict model facts such as a
@@ -1816,6 +1825,8 @@ def build_doc(
             ]
         )
     data_table(doc, ["Scenario", "Likely Cause", "Resolution"], scenarios, [2200, 3800, 4034], compact=True)
+    h3(doc, "Organisation-specific support scenarios")
+    suggested(doc, "Add procedures specific to your organisation; they are carried into later versions.")
 
     h2(doc, "4.3 Manual maintenance activities")
     suggested_bullet(doc, "Update region mapping file when new company codes are added")
@@ -1829,11 +1840,12 @@ def build_doc(
     data_table(
         doc,
         ["Version", "Date", "Author", "Change"],
-        [["1.0", datetime.now().strftime("%Y-%m-%d"), "[Document Owner]", "Initial version"], ["", "", "", ""]],
+        continuity.history(),
         [1200, 1800, 2500, 4534],
         compact=True,
     )
 
+    continuity.finish(doc)
     _remove_unnecessary_breaks(doc)
     bookmark_navigation_targets(doc)
     return doc

@@ -1,0 +1,243 @@
+"""Owner-maintained field registry and the Word body locators shared by reader and writer.
+
+Fields are found by their generated heading and row labels, so the same code reads
+documents produced by this version and by earlier versions.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Any
+
+from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
+
+from pbip_documenter.continuity.package import sha256_text
+
+MARKER = "[REVIEW:"
+W_P, W_TBL, W_TR, W_TC, W_SDT, W_T = (qn(t) for t in ("w:p", "w:tbl", "w:tr", "w:tc", "w:sdt", "w:t"))
+_TRACKED = tuple(qn(t) for t in ("w:ins", "w:del", "w:moveFrom", "w:moveTo"))
+
+
+@dataclass(frozen=True)
+class Place:
+    kind: str  # "row" (value cell of a labelled table row) or "block" (content under a heading)
+    scope: str  # heading text that owns the row or block
+    label: str = ""
+    legacy: bool = False  # only used to read documents that carry no continuity metadata
+
+
+@dataclass(frozen=True)
+class Field:
+    key: str
+    places: tuple[Place, ...]
+    groups: tuple[str, ...] = ()  # source groups whose change should prompt an owner review
+    reset: bool = False  # release-specific: never inherited
+    defaults: tuple[str, ...] = ()  # regexes matching the untouched text of older documents
+
+
+def _row(scope: str, label: str) -> Place:
+    return Place("row", scope, label)
+
+
+TBC = r"\[To be confirmed\]"
+DOC = "Document control"
+OPS1, OPS2, SUP = "2.1 Delivered artifacts", "2.2 Connectivity and refresh", "4.1 Support contacts"
+FIELDS: tuple[Field, ...] = (
+    Field("doc.owner", (_row(DOC, "Document Owner"),), defaults=(TBC,)),
+    Field("business_owner", (_row(DOC, "Business Owner"), _row(SUP, "Business Owner")), defaults=(TBC,)),
+    Field("doc.classification", (_row(DOC, "Classification / GxP"),), defaults=(TBC,)),
+    Field("doc.cmdb_id", (_row(DOC, "CMDB ID"), Place("row", DOC, "Project / CMDB ID", legacy=True)),
+          defaults=(TBC,)),
+    Field("doc.release", (_row(DOC, "Related Change / Release"),), reset=True),
+    Field("purpose", (Place("block", "1.1 Purpose"),),
+          defaults=(r"\[SUGGESTED\] Describe the business problem this report solves and the intended outcome\.",)),
+    Field("users", (Place("block", "1.2 Users and usage"),), groups=("pages",),
+          defaults=(r"\[SUGGESTED\] List user groups, the pages they use, and decisions they make\.",)),
+    Field("scope", (Place("block", "Business scope"), Place("block", "1.3 In scope", legacy=True)),
+          groups=("pages", "tables"),
+          defaults=(r"\[SUGGESTED\] \d+ pages? — .* \d+ tables, \d+ measures\. Data from \d+ source\(s\)\.",)),
+    Field("out_of_scope", (Place("block", "1.4 Out of scope"),), groups=("pages", "tables"),
+          defaults=(r"\[SUGGESTED\] Confirm out-of-scope capabilities, excluded user scenarios, refresh SLAs, "
+                    r"and integration limits with the report owner\. "
+                    r"These exclusions cannot be established from PBIP source alone\.",)),
+    Field("assumptions", (Place("block", "1.5 Assumptions, dependencies and limitations"),),
+          groups=("data_sources",),
+          defaults=(r"\[SUGGESTED\] List assumptions, dependencies \(e\.g\. SharePoint sites, mapping files\), "
+                    r"and limitations\.",)),
+    Field("ops.workspace", (_row(OPS1, "Workspace(s)"),), defaults=(TBC,)),
+    Field("ops.deployment", (_row(OPS1, "Deployment path"),), defaults=(TBC,)),
+    Field("ops.refresh", (_row(OPS2, "Refresh schedule"),), groups=("connectivity", "data_sources"), defaults=(TBC,)),
+    Field("ops.refresh_owner", (_row(OPS2, "Refresh owner / monitor"),), defaults=(TBC,)),
+    Field("ops.gateway", (_row(OPS2, "Gateway / special connectivity"),), groups=("connectivity", "data_sources"),
+          defaults=(TBC,)),
+    Field("access", (Place("block", "2.3 Access and security summary"),), groups=("roles",),
+          defaults=(r"\[SUGGESTED\] Development and testing in a dedicated Power BI workspace\. "
+                    r"Published via Power BI App with audience-based access\.\n\[SUGGESTED\] "
+                    r"(RLS roles present — see Section 3\.5\.|"
+                    r"No RLS roles defined — all app users see the same dataset\.)",)),
+    Field("references", (Place("block", "2.4 References"),),
+          defaults=(TBC + r" Backlog / demand record\n" + TBC + r" Support runbook / access document",)),
+    Field("support.technical_owner", (_row(SUP, "Technical Owner"),), defaults=(TBC,)),
+    Field("support.queue", (_row(SUP, "Support Queue"),), defaults=(TBC,)),
+    Field("support.custom", (Place("block", "Organisation-specific support scenarios"),)),
+    Field("maintenance", (Place("block", "4.3 Manual maintenance activities"),), groups=("data_sources",),
+          defaults=(r"\[SUGGESTED\] Update region mapping file when new company codes are added\n\[SUGGESTED\] "
+                    r"Provision workspace/app access for new users via Entra ID groups",)),
+    Field("evidence", (Place("block", "4.4 Related evidence and documents"),), reset=True),
+)
+HISTORY_SCOPE = "5. Revision history"
+EXCLUDED_SECTIONS = {HISTORY_SCOPE, DOC}
+
+
+def norm(text: str) -> str:
+    return " ".join(text.split())
+
+
+def text_of(element: Any) -> str:
+    return "".join(t.text or "" for t in element.iter(W_T))
+
+
+def content_text(items: list[Any]) -> str:
+    """Normalised visible text, one line per non-empty paragraph, ignoring review markers."""
+    lines = [norm(text_of(p)) for item in items for p in item.iter(W_P)]
+    return "\n".join(line for line in lines if line and not line.startswith(MARKER))
+
+
+def has_marker(items: list[Any]) -> bool:
+    return any(norm(text_of(p)).startswith(MARKER) for item in items for p in item.iter(W_P))
+
+
+def has_tracked_changes(items: list[Any]) -> bool:
+    return any(next(item.iter(*_TRACKED), None) is not None for item in items)
+
+
+def _is_inert(p: Any) -> bool:
+    """Trailing page-break-only paragraphs or section carriers are layout, not content."""
+    if p.tag != W_P:
+        return False
+    if p.find(f"{qn('w:pPr')}/{qn('w:sectPr')}") is not None:
+        return True
+    breaks = [b for b in p.iter(qn("w:br")) if b.get(qn("w:type")) == "page"]
+    return bool(breaks) and not text_of(p).strip()
+
+
+@dataclass
+class Region:
+    """Content between one heading and the next heading of any level."""
+
+    heading: Any
+    level: int
+    text: str
+    items: list[Any]
+
+
+def regions(doc: Any) -> list[Region]:
+    names = {s.style_id: s.name or "" for s in doc.styles}
+    found: list[Region] = []
+    for child in doc.element.body:
+        if child.tag not in (W_P, W_TBL, W_SDT):
+            continue
+        level = 0
+        if child.tag == W_P:
+            style = child.find(f"{qn('w:pPr')}/{qn('w:pStyle')}")
+            name = names.get(style.get(qn("w:val")), "") if style is not None else ""
+            if name.startswith("Heading ") and name[8:].isdigit():
+                level = int(name[8:])
+        if level:
+            found.append(Region(child, level, norm(text_of(child)), []))
+        elif found:
+            found[-1].items.append(child)
+    for region in found:
+        while region.items and _is_inert(region.items[-1]):
+            region.items.pop()
+    return found
+
+
+@dataclass
+class Target:
+    """A located field: the value cell of a row, or the extent of a block under its heading."""
+
+    heading: Any | None  # block anchor
+    cell: Any | None  # row value cell
+    items: list[Any]
+
+    def replace(self, clones: list[Any]) -> None:
+        if self.cell is not None:
+            for old in self.items:
+                self.cell.remove(old)
+            for clone in clones:
+                self.cell.append(clone)
+            if self.cell[-1].tag != W_P:
+                self.cell.append(OxmlElement("w:p"))
+            return
+        for old in self.items:
+            old.getparent().remove(old)
+        anchor = self.heading
+        assert anchor is not None
+        for clone in clones:
+            anchor.addnext(clone)
+            anchor = clone
+
+
+def _block_extent(found: list[Region], index: int) -> list[Any]:
+    """Heading's own items plus owner-added deeper subsections, up to the next equal-or-higher heading."""
+    items = list(found[index].items)
+    for follower in found[index + 1:]:
+        if follower.level <= found[index].level:
+            break
+        items.append(follower.heading)
+        items.extend(follower.items)
+    while items and _is_inert(items[-1]):
+        items.pop()
+    return items
+
+
+def _find_row(items: list[Any], label: str) -> Any | None:
+    for item in items:
+        if item.tag != W_TBL:
+            continue
+        for row in item.findall(W_TR):
+            cells = row.findall(W_TC)
+            if len(cells) >= 2 and norm(text_of(cells[0])) == label:
+                return cells[1]
+    return None
+
+
+def locate(found: list[Region], place: Place) -> Target | None:
+    for index, region in enumerate(found):
+        if region.text != place.scope:
+            continue
+        items = _block_extent(found, index)
+        if place.kind == "block":
+            return Target(region.heading, None, items)
+        cell = _find_row(items, place.label)
+        if cell is not None:
+            return Target(None, cell, [c for c in cell if c.tag in (W_P, W_TBL, W_SDT)])
+    return None
+
+
+def history_rows(found: list[Region]) -> list[list[str]]:
+    """Rows of the revision-history table that carry any text."""
+    for index, region in enumerate(found):
+        if region.text == HISTORY_SCOPE:
+            for item in _block_extent(found, index):
+                if item.tag == W_TBL:
+                    rows = [[norm(text_of(c)) for c in r.findall(W_TC)] for r in item.findall(W_TR)][1:]
+                    return [(r + [""] * 4)[:4] for r in rows if any(r)]
+    return []
+
+
+def section_hashes(found: list[Region]) -> dict[str, str]:
+    """Fingerprint every generated heading section, to report edits made outside the owner fields."""
+    owned = {p.scope for f in FIELDS for p in f.places if not p.legacy} | EXCLUDED_SECTIONS
+    hashes: dict[str, str] = {}
+    for region in found:
+        if region.text in owned or region.text in hashes:
+            continue
+        geometry = "".join(
+            f"{e.get('x')},{e.get('y')},{e.get('cx')},{e.get('cy')};"
+            for item in region.items for e in item.iter(qn("a:off"), qn("a:ext"))
+        )
+        hashes[region.text] = sha256_text(content_text(region.items) + "|" + geometry)
+    return hashes

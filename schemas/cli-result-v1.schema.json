@@ -14,6 +14,9 @@
           "pattern": "^[a-f0-9]{64}$",
           "type": "string"
         },
+        "document_version": {
+          "type": "string"
+        },
         "generated_at_utc": {
           "type": "string"
         },
@@ -49,6 +52,104 @@
         "bytes",
         "mode",
         "parser"
+      ],
+      "type": "object"
+    },
+    "continuity": {
+      "additionalProperties": true,
+      "properties": {
+        "contributions": {
+          "additionalProperties": true,
+          "properties": {
+            "carried": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "needs_review": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "not_carried": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "not_located": {
+              "minimum": 0,
+              "type": "integer"
+            },
+            "reset": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "type": "object"
+        },
+        "edited_generated_sections": {
+          "minimum": 0,
+          "type": "integer"
+        },
+        "identity_match": {
+          "enum": [
+            "report",
+            "name",
+            null
+          ]
+        },
+        "legacy_import": {
+          "type": "boolean"
+        },
+        "output_version": {
+          "type": "string"
+        },
+        "previous_document": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "previous_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "project": {
+          "type": "string"
+        },
+        "review_items": {
+          "items": {
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "field",
+              "reason"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "status": {
+          "enum": [
+            "initial",
+            "continue",
+            "current"
+          ]
+        },
+        "unrecognised_sections": {
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "project",
+        "status",
+        "output_version"
       ],
       "type": "object"
     },
@@ -193,6 +294,12 @@
         "doctor",
         "unknown"
       ]
+    },
+    "continuity": {
+      "items": {
+        "$ref": "#/$defs/continuity"
+      },
+      "type": "array"
     },
     "diagnostics": {
       "items": {
