@@ -32,7 +32,8 @@ from pbip_documenter.cli_validation import (
 )
 from pbip_documenter.config import VERSION
 from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan, open_in_word
-from pbip_documenter.ui import Console, plural
+from pbip_documenter.discovery import find_projects
+from pbip_documenter.ui import Console, plural, review_block
 
 COMMANDS = {"generate", "validate", "inspect", "doctor"}
 EXIT_OK = 0
@@ -64,7 +65,7 @@ def _parser() -> argparse.ArgumentParser:
             "validate": "Check source integrity and report parser diagnostics",
             "inspect": "Read safe model and report metadata without document generation",
         }[command])
-        p.add_argument("reports_dir", nargs="?", default=None, help="One PBIP project or a directory of projects")
+        p.add_argument("reports_dir", nargs="?", default=None, help="One PBIP project folder, or a folder holding project folders (searched up to 3 levels deep). Default: ./Reports")
         p.add_argument("--strict", action="store_true", help="Treat parser uncertainty warnings as validation failures")
         p.add_argument("--json", action="store_true", help="Emit one JSON result on stdout (all diagnostics included)")
         if command == "generate":
@@ -88,29 +89,14 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _component(root: Path, candidate: Path) -> bool:
-    for extension in (".Report", ".SemanticModel"):
-        if candidate.name.endswith(extension):
-            return (root / f"{candidate.name[:-len(extension)]}.pbip").exists()
-    return False
-
-
 def _discover(raw: str | None) -> tuple[list[PbipProject], list[dict[str, str]]]:
     root = _resolve_reports_dir(raw)
     if not root.is_dir():
         return [], [diagnostic("PATH_NOT_FOUND", "error", "Project path is not a readable directory", str(root))]
-    project = PbipProject(root)
-    if project.is_valid:
-        return [project], []
-    candidates = [
-        d for d in sorted(root.iterdir())
-        if d.is_dir() and not _component(root, d) and not d.name.startswith(".")
-    ]
-    found = [PbipProject(d) for d in candidates]
-    valid = [p for p in found if p.is_valid]
-    if not valid:
+    projects, _skipped = find_projects(root)
+    if not projects:
         return [], [diagnostic("NO_PROJECTS", "error", "No PBIP/PBIR projects found", str(root))]
-    return valid, []
+    return projects, []
 
 
 _T0 = time.perf_counter()  # reset when a command starts; the footer reports the time since
@@ -140,27 +126,7 @@ def _print_continuity(con: Console, item: dict[str, Any]) -> None:
         rows.append(("Edited sections", ", ".join(item["edited_section_names"][:6])
                      + " (regenerated from source; your edits stay in the previous document)"))
     con.facts(rows)
-    review = item.get("review_items", [])
-    if not review:
-        return
-    if rows:
-        con.line()
-    con.line("    " + con.paint(f"To review ({len(review)})", "bold", "yellow"))
-    first = review[:12]
-    labels = [str(entry.get("label", entry["field"])) for entry in first]
-    pad = min(max(len(label) for label in labels), 30)
-    for number, (entry, label) in enumerate(zip(first, labels, strict=True), 1):
-        prefix = f"      {number:>2}  " + con.paint(label.ljust(pad), "bold") + "  "
-        # Measured from the label actually printed: one longer than the column still wraps under itself.
-        for text in con.hang(prefix, 6 + 4 + max(len(label), pad) + 2, entry["reason"]):
-            con.line(text)
-    if len(review) > 12:
-        con.line(f"      ... and {len(review) - 12} more (see the summary at the top of the document)")
-    con.line()
-    prefix = "    " + con.paint("Next", "dim") + "   "
-    for text in con.hang(prefix, 4 + 4 + 3, "Open the new document in Word, check each red [REVIEW: ...] line, "
-                         "then delete the line once confirmed."):
-        con.line(text)
+    review_block(con, item.get("review_items", []))
 
 
 def _heading(con: Console, name: str, valid: bool, entry: dict[str, Any] | None, show_plan: bool) -> str:

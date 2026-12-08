@@ -10,6 +10,8 @@ Install the current source:
 
     pipx install "git+https://github.com/analienx/pbidocumenter.git@main"
 
+`pipx` is not present on a stock Windows install: `python -m pip install --user pipx`, then `python -m pipx ensurepath`, then reopen the terminal. A plain `pip install` of the same URL works as well, and the release page carries a standalone Windows zip that needs no Python.
+
 Run the four core commands:
 
     pbip-documenter inspect "./MyReport" --details --json
@@ -29,7 +31,23 @@ Run the four core commands:
 | **inspect** | Return counts of tables, measures, relationships, roles, report pages and visuals | --details, --strict, --json |
 | **doctor** | Check local runtime dependencies and optional template | --template, --json |
 
-A project path may identify one PBIP project or a directory of projects. When an explicit single output filename is supplied, exactly one project must be selected. Without an explicit output, documents go under the working directory's **Exported Documents / ProjectName** tree.
+### Where the projects live
+
+Pass one project folder, or a folder that holds project folders. With no path at all, the command looks for a `Reports` folder beside the working directory:
+
+    Reports/
+      Contoso Retail/                      one project
+        Contoso Retail.pbip
+        Contoso Retail.Report/
+        Contoso Retail.SemanticModel/
+      Sales EMEA/                          another project
+    Exported Documents/                    created for you, one folder per project
+
+A folder counts as **one project** when it carries its own `.pbip` file, or when it is itself a `.Report` folder (a report exported without its `.pbip` wrapper). Anything else is treated as a container: the folders inside it are searched, up to three levels deep, so `Reports/2026/Sales EMEA/Sales EMEA.pbip` is found. The first level that contains projects wins, every project found is documented, and folders that are not projects are reported as skipped rather than silently ignored.
+
+A loose `.Report` or `.SemanticModel` folder sitting beside your projects does not turn the whole folder into one project; it is documented as a project in its own right.
+
+When an explicit single output filename is supplied, exactly one project must be selected. Without an explicit output, documents go under the working directory's **Exported Documents / ProjectName** tree.
 
 Generation is read-only to PBIP source files, rejects nonexistent explicit templates and logos, and publishes finished DOCX files atomically. A regeneration writes the next document version beside the previous one (see [Living documentation](#living-documentation-version-continuity)); an edited or non-generated output file is never replaced. Saved diagrams are native Word DrawingML objects, not flattened screenshots.
 

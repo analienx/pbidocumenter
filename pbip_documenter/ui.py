@@ -131,3 +131,26 @@ class Console:
             self.line()
         else:
             self.line(f"PBIP Documenter {version}")
+
+
+def review_block(con: Console, items: Sequence[Mapping[str, object]], limit: int = 12) -> None:
+    """What the owner has to look at, and why: the same list from both commands."""
+    if not items:
+        return
+    con.line()
+    con.line("    " + con.paint(f"To review ({len(items)})", "bold", "yellow"))
+    first = list(items)[:limit]
+    labels = [str(entry.get("label") or entry.get("field", "")) for entry in first]
+    pad = min(max(len(label) for label in labels), 30)
+    for number, (entry, label) in enumerate(zip(first, labels, strict=True), 1):
+        prefix = f"      {number:>2}  " + con.paint(label.ljust(pad), "bold") + "  "
+        # Measured from the label actually printed: one longer than the column still wraps under itself.
+        for text in con.hang(prefix, 6 + 4 + max(len(label), pad) + 2, str(entry.get("reason", ""))):
+            con.line(text)
+    if len(items) > limit:
+        con.line(f"      ... and {len(items) - limit} more (see the summary at the top of the document)")
+    con.line()
+    prefix = "    " + con.paint("Next", "dim") + "   "
+    for text in con.hang(prefix, 4 + 4 + 3, "Open the new document in Word, check each red [REVIEW: ...] line, "
+                         "then delete the line once confirmed."):
+        con.line(text)

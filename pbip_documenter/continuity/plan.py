@@ -201,18 +201,20 @@ def _candidates(search_dir: Path, identity: str, logical_id: str | None, report_
 
 
 def choose_head(candidates: list[Previous], mode: str | None = None) -> Previous | None:
-    """Highest version wins; identical copies collapse; an edited copy, else this mode's copy, wins; else ambiguous."""
+    """Highest version wins; identical copies collapse; this mode's copy, else an edited copy; else ambiguous."""
     if not candidates:
         return None
     ranked = sorted(candidates, key=lambda c: _version_tuple(c.version) or (-1, -1), reverse=True)
     top = [c for c in ranked if _version_tuple(c.version) == _version_tuple(ranked[0].version)]
     unique = list({c.document_sha: c for c in top}.values())
     if len(unique) > 1:
-        edited = [c for c in unique if c.edited]
-        # Untouched documents of the same version differ only because they were generated differently
-        # (concise and full): continue the one this run is writing rather than refusing to choose.
+        # A concise and a full document of the same version are different documents, not rival copies:
+        # the run already knows which one it is writing, so it continues that one even when both were
+        # edited. Only when the mode cannot tell them apart does an edited copy win.
         same_mode = [c for c in unique if (c.meta or {}).get("mode") == mode] if mode else []
-        unique = edited or same_mode or unique
+        pool = same_mode or unique
+        edited = [c for c in pool if c.edited]
+        unique = edited or pool
     if len(unique) != 1:
         raise ContinuityError("PREDECESSOR_AMBIGUOUS",
                               "Several divergent previous documents share the latest version: "

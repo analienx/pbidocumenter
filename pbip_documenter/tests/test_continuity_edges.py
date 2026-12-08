@@ -300,3 +300,48 @@ def test_content_that_cannot_be_carried_is_counted_in_the_result_and_the_metadat
     assert "[NOT CARRIED]" in Document(str(v11)).element.body.xpath("string(.)")
     carried = field(v11, PURPOSE)
     assert carried.startswith("Owner purpose.") and "[NOT CARRIED] embedded or linked object" in carried
+
+
+def test_the_mode_picks_its_own_predecessor_when_both_were_edited(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """A concise and a full document of the same version are two documents, not rival copies of one.
+
+    Both edited, the run used to refuse with PREDECESSOR_AMBIGUOUS; it now continues the one it is writing.
+    """
+    out = tmp_path / "out"
+    _, concise = gen(capsys, project, out)
+    _, full = gen(capsys, project, out, "--mode", "full", "--fresh")
+    first, second = Path(concise["outputs"][0]), Path(full["outputs"][0])
+    assert only(full)["output_version"] == "1.0", "both documents must share a version for the tie"
+    edit(first, first, {PURPOSE: ["Concise purpose."]})
+    edit(second, second, {PURPOSE: ["Full purpose."]})
+
+    add_table(project, "Budget")
+    _, run = gen(capsys, project, out, "--mode", "full")
+    report = only(run)
+    assert report["previous_document"] == str(second), report["previous_document"]
+    assert field(Path(run["outputs"][0]), PURPOSE).startswith("Full purpose.")
+
+
+def test_the_historical_command_lists_what_needs_review(
+    tmp_path: Path, project: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """It printed "2 to review" and left the owner hunting through the document for the two."""
+    from pbip_documenter import cli
+
+    work = tmp_path / "work"
+    work.mkdir()
+    monkeypatch.chdir(work)
+    assert cli.main([str(project)]) == 0
+    first = next(work.rglob("*_v1.0.docx"))
+    edit(first, first, {PURPOSE: ["Monitor profitability."], SCOPE: ["European retail only."]})
+
+    add_table(project, "Budget")
+    capsys.readouterr()
+    assert cli.main([str(project)]) == 0
+    printed = capsys.readouterr().out
+    assert "To review (" in printed
+    assert "Business scope" in printed and "tables changed since version 1.0" in printed
+    assert "[REVIEW:" in printed, "the owner is told what to do with the flagged lines"
+

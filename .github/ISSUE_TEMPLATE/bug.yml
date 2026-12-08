@@ -11,6 +11,6 @@ body:
   - type: input
     attributes:
       label: Version
-      placeholder: pbip-documenter 6.0.0
+      placeholder: pbip-documenter 6.1.0
     validations:
       required: true

@@ -21,9 +21,10 @@ from pbip_documenter.config import VERSION
 from pbip_documenter.continuity import package
 from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan
 from pbip_documenter.dependencies import augmentation_enabled
+from pbip_documenter.discovery import find_projects
 from pbip_documenter.docx_render.template import ASSETS, LOGO_SUFFIXES
 from pbip_documenter.services.document_service import build_doc
-from pbip_documenter.ui import Console, plural
+from pbip_documenter.ui import Console, plural, review_block
 
 
 def _get_bundle_dir() -> typing.Any:
@@ -218,7 +219,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     in the specified reports directory.
     """
     ap = argparse.ArgumentParser(description="Generate PBI Design Spec .docx from PBIP")
-    ap.add_argument("reports_dir", nargs="?", default=None, help="Directory containing PBIP project folders")
+    ap.add_argument("reports_dir", nargs="?", default=None, help="One PBIP project folder, or a folder holding project folders (searched up to 3 levels deep). Default: ./Reports")
     ap.add_argument(
         "--mode",
         choices=["default", "full"],
@@ -285,33 +286,12 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         con.error(f"ERROR [PATH_NOT_FOUND]: Reports folder not found at {REPORTS_DIR}")
         return 2
 
-    def _is_component_folder(d: Path) -> typing.Any:
-        """Check if folder is a component of a parent PBIP project (.Report or .SemanticModel)."""
-        name = d.name
-        for suffix in (".Report", ".SemanticModel"):
-            if name.endswith(suffix):
-                base_name = name.removesuffix(suffix)
-                return (d.parent / f"{base_name}.pbip").exists()
-        return False
-
-    # Process each project directory (filter out component folders)
-    direct_project = PbipProject(REPORTS_DIR)
-    projects = (
-        [REPORTS_DIR]
-        if direct_project.is_valid
-        else [d for d in sorted(REPORTS_DIR.iterdir()) if d.is_dir() and not _is_component_folder(d)]
-    )
-    if not projects:
+    valid_projects, skipped = find_projects(REPORTS_DIR)
+    if not valid_projects:
         con.error(f"ERROR [NO_PROJECTS]: No PBIP projects found in {REPORTS_DIR}")
         return 2
-
-    valid_projects = []
-    for pd in projects:
-        proj = PbipProject(pd)
-        if proj.is_valid:
-            valid_projects.append(proj)
-        else:
-            con.line("  " + con.paint("skipped", "dim") + f" {proj.name}")
+    for name in skipped:
+        con.line("  " + con.paint("skipped", "dim") + f" {name}")
 
     # Never replace a user-supplied Word template with generated output.
     # Regular reruns to the same output DOCX remain supported.
@@ -395,7 +375,10 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                      f"{counts['needs_review']} to review {con.glyph('dot')} {counts['not_carried']} not carried")
         generated += 1
         con.line(f"    {con.paint(con.glyph('ok'), 'green')} Saved  {op}"
-                 + con.paint(f"  ({op.stat().st_size / 1024:,.0f} KB)", "dim") + "\n")
+                 + con.paint(f"  ({op.stat().st_size / 1024:,.0f} KB)", "dim"))
+        # Counts alone leave the owner hunting through the document for what changed.
+        review_block(con, plan.report().get("review_items", []))
+        con.line()
 
     if not generated:
         con.error(f"ERROR [NO_PROJECTS]: No valid PBIP projects found in {REPORTS_DIR}")
