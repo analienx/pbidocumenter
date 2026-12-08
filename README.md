@@ -14,13 +14,21 @@
   <a href="docs/ARCHITECTURE.md">Architecture</a>
 </p>
 
+<p align="center">
+  <a href="https://github.com/analienx/pbidocumenter/releases/tag/v6.0.0"><strong>New in 6.0.0</strong></a> ·
+  living documentation that keeps every owner-maintained field across regenerations ·
+  your own header logo and Word template ·
+  redesigned terminal output ·
+  <a href="CHANGELOG.md">full changelog</a>
+</p>
+
 ---
 
 ## Reverse-engineer Power BI into editable technical documentation
 
 Point PBIP Documenter at a local **PBIP / PBIR / TMDL project**. It reads the semantic model and report structure, then builds a Word specification with **diagrams generated from your actual source**. No Power BI Desktop or tenant connection is required for core generation.
 
-### Six defining capabilities
+### Seven defining capabilities
 
 | Capability | What you get |
 | :-- | :-- |
@@ -29,6 +37,7 @@ Point PBIP Documenter at a local **PBIP / PBIR / TMDL project**. It reads the se
 | **DAX and Power Query documentation** | Measure inventories, DAX expressions, M transformations, hierarchies and calculation groups where present; expanded source code in full mode. |
 | **Report reverse-engineering** | PBIR-derived page wireframes, visual types/positions, field bindings, filters, bookmarks and navigation actions. |
 | **Technical quality insights** | Categorized technical observations, warnings and review opportunities for maintenance and handover. |
+| **Living documentation** | Regenerate after every model or report change: owner-maintained fields (owners, purpose, scope, refresh, support) are carried into the new version, a changed source is flagged with a `[REVIEW: ...]` line, and the previous document is never modified. |
 | **Agent-ready Word handover** | Concise/full DOCX with native headings, tables, linked contents and clearly labeled owner-confirmation fields; source-read-only CLI. |
 
 **Dynamic means generated from the PBIP source at runtime.** In the resulting Word document, diagrams are editable native shapes and connectors, not screenshot images. The DOCX is a snapshot, **not a live-synced connection** to future PBIP changes. [How DrawingML works](docs/ARCHITECTURE.md#native-word-diagrams--not-static-images).
@@ -82,6 +91,8 @@ pbip-documenter "/path/to/YourProject" --mode full --output design-specification
 That's it: open the editable `design-specification.docx` in Word. Prefer a shorter document? Omit `--mode full`. Prefer multiple projects? Omit `--output`; each valid project gets its own Word file under `Exported Documents/` in your working directory.
 
 **Next release?** Run the same command again. Owner-maintained Word content (owners, purpose, scope, refresh schedule, support details) is carried into the next document version, technical sections are regenerated from the PBIP, and anything that may need the owner's attention is marked with a `[REVIEW: ...]` line. The previous document is never modified, and an edited document is never overwritten. See [Living documentation](docs/CLI.md#living-documentation-version-continuity).
+
+**Your own branding?** Save a `logo.png` in your working folder (or pass `--logo mark.png`) and it goes into the page header of every page; `--template` takes your own Word template. Without either, documents use the built-in template and mark that ship inside the package.
 
 **Trying the sample?** Clone this repository and substitute `examples/contoso-retail` for the project path. The sample PBIP is in the Git checkout, **not installed by pipx**. [Full CLI reference](docs/CLI.md).
 

@@ -9,7 +9,32 @@ permissions:
   id-token: write
 
 jobs:
+  gate:
+    # A tag must not publish code that the full suite has not accepted at that
+    # exact commit (review item OPEN-01, issue #31).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Require a green CI run for the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          conclusion=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --workflow ci.yml \
+            --limit 1 --json conclusion --jq '.[0].conclusion // "missing"')
+          echo "CI for $SHA: $conclusion"
+          if [ "$conclusion" != "success" ]; then
+            echo "::error::Refusing to release $SHA: its CI run is '$conclusion'. Push the tag only after CI passes."
+            exit 1
+          fi
+      - name: Tag must match the package version
+        run: |
+          version=$(grep -oE '[0-9]+[.][0-9]+[.][0-9]+' pbip_documenter/version.py)
+          echo "tag=${GITHUB_REF_NAME} package=${version}"
+          test "${GITHUB_REF_NAME}" = "v${version}"
+
   publish:
+    needs: gate
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -21,10 +46,17 @@ jobs:
       - run: python -m twine check dist/*
       - run: pyinstaller --noconfirm pbip_documenter.spec
       - run: .\dist\pbip_documenter.exe --version
+      - name: Release notes from the changelog
+        shell: bash
+        run: python -c "import pathlib,re; t=pathlib.Path('CHANGELOG.md').read_text(encoding='utf-8'); pathlib.Path('release-notes.md').write_text('## '+re.split(r'(?m)^## ',t)[1].strip()+chr(10),encoding='utf-8')"
+      # PyPI publication stays off until the project decides to claim the name:
+      # set the repository variable PUBLISH_PYPI to 'true' and configure a
+      # Trusted Publisher for this repository first.
       - uses: pypa/gh-action-pypi-publish@release/v1
+        if: vars.PUBLISH_PYPI == 'true'
       - uses: softprops/action-gh-release@v3
         with:
-          generate_release_notes: true
+          body_path: release-notes.md
           files: |
             dist/*.whl
             dist/*.tar.gz
