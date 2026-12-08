@@ -15,7 +15,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from pbip_documenter.augmentation.config import AISettings
+from pbip_documenter.augmentation.config import AugmentationSettings
 from pbip_documenter.augmentation.service import _build_warning
 from pbip_documenter.cache.manifest import Manifest, ManifestEntry, ManifestStatus
 from pbip_documenter.cache.paths import CachePaths
@@ -378,8 +378,8 @@ def test_augmentation_warning_honors_threshold() -> None:
         embed_url=None,
         evidence=["name match"],
     )
-    assert _build_warning([match], AISettings(confidence_threshold_warn="medium")) is None
-    warn = _build_warning([match], AISettings(confidence_threshold_warn="high"))
+    assert _build_warning([match], AugmentationSettings(confidence_threshold_warn="medium")) is None
+    warn = _build_warning([match], AugmentationSettings(confidence_threshold_warn="high"))
     assert warn is not None
     assert "BI-42" in warn
 

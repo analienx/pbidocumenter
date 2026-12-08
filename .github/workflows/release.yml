@@ -27,6 +27,15 @@ jobs:
             echo "::error::Refusing to release $SHA: its CI run is '$conclusion'. Push the tag only after CI passes."
             exit 1
           fi
+      - name: Record the other acceptance runs for the same commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          for wf in schema-layout-review.yml optional-vqs.yml; do
+            got=$(gh run list --repo "$GITHUB_REPOSITORY" --commit "$SHA" --workflow "$wf"               --limit 1 --json conclusion --jq '.[0].conclusion // "not run for this commit"')
+            echo "- \`$wf\`: $got" >> "$GITHUB_STEP_SUMMARY"
+          done
       - name: Tag must match the package version
         run: |
           version=$(grep -oE '[0-9]+[.][0-9]+[.][0-9]+' pbip_documenter/version.py)
@@ -35,6 +44,9 @@ jobs:
 
   publish:
     needs: gate
+    # Add required reviewers to this environment in repository settings to make
+    # publication approval-gated.
+    environment: release
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -53,7 +65,9 @@ jobs:
         run: pwsh -File scripts/windows_bundle.ps1 -Exe dist/pbip_documenter.exe -Version ${{ github.ref_name }}
       - name: Release notes from the changelog
         shell: bash
-        run: python -c "import pathlib,re; t=pathlib.Path('CHANGELOG.md').read_text(encoding='utf-8'); pathlib.Path('release-notes.md').write_text('## '+re.split(r'(?m)^## ',t)[1].strip()+chr(10),encoding='utf-8')"
+        run: |
+          python -c "import pathlib,re; t=pathlib.Path('CHANGELOG.md').read_text(encoding='utf-8'); pathlib.Path('release-notes.md').write_text('## '+re.split(r'(?m)^## ',t)[1].strip()+chr(10),encoding='utf-8')"
+          python -c "import hashlib,pathlib; d=pathlib.Path('dist'); rows=[(p.name,hashlib.sha256(p.read_bytes()).hexdigest()) for p in sorted(d.iterdir()) if p.is_file()]; pathlib.Path('release-notes.md').open('a',encoding='utf-8').write(chr(10)+'## Artifact SHA-256'+chr(10)*2+chr(10).join('- \`%s\`  \`%s\`'%r for r in rows)+chr(10))"
       # PyPI publication stays off until the project decides to claim the name:
       # set the repository variable PUBLISH_PYPI to 'true' and configure a
       # Trusted Publisher for this repository first.

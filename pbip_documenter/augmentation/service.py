@@ -9,7 +9,7 @@ from typing import Any
 
 import pandas as pd
 
-from pbip_documenter.augmentation.config import AISettings
+from pbip_documenter.augmentation.config import AugmentationSettings
 from pbip_documenter.cache.paths import CachePaths
 from pbip_documenter.inventory.matching.service import MatchingService, MatchResult
 from pbip_documenter.inventory.matching.text import sanitize_for_display
@@ -102,10 +102,10 @@ def build_augmentation_bundle(summary: dict[str, Any], cache_root: Path = Path("
         ],
     }
 
-    ai_settings = _load_ai_settings_safe()
-    warning = _build_warning(matches, ai_settings)
-    requirement = _generate_section("requirement", report_context, matches, ai_settings)
-    design = _generate_section("design", report_context, matches, ai_settings)
+    settings = _load_settings_safe()
+    warning = _build_warning(matches, settings)
+    requirement = _generate_section("requirement", report_context, matches)
+    design = _generate_section("design", report_context, matches)
 
     return AugmentationBundle(
         report_context=report_context,
@@ -116,12 +116,12 @@ def build_augmentation_bundle(summary: dict[str, Any], cache_root: Path = Path("
     )
 
 
-def _load_ai_settings_safe() -> AISettings:
+def _load_settings_safe() -> AugmentationSettings:
     try:
-        loaded: AISettings = AISettings.load()
+        loaded: AugmentationSettings = AugmentationSettings.load()
         return loaded
     except (OSError, ValueError, TypeError):
-        return AISettings()
+        return AugmentationSettings()
 
 
 def _load_curated_dataframe(cache_root: Path, source: str, filename: str) -> typing.Any:
@@ -131,11 +131,11 @@ def _load_curated_dataframe(cache_root: Path, source: str, filename: str) -> typ
     return pd.read_parquet(path)
 
 
-def _build_warning(matches: list[MatchResult], ai_settings: AISettings | None = None) -> typing.Any:
+def _build_warning(matches: list[MatchResult], settings: AugmentationSettings | None = None) -> typing.Any:
     if not matches:
         return "No Jira match found in local cache. Requirement and design text use PBIP-only fallback content."
     top = matches[0]
-    threshold = ai_settings.confidence_threshold_warn if ai_settings is not None else "medium"
+    threshold = settings.confidence_threshold_warn if settings is not None else "medium"
     if _confidence_rank(top.confidence) < _confidence_rank(threshold):
         return (
             f"Top Jira match {top.jira_issue_key or 'unknown'} has {top.confidence} confidence. "
@@ -144,40 +144,7 @@ def _build_warning(matches: list[MatchResult], ai_settings: AISettings | None = 
     return None
 
 
-def _generate_section(
-    kind: str,
-    report_context: dict[str, Any],
-    matches: list[MatchResult],
-    ai_settings: AISettings | None = None,
-) -> typing.Any:
-    resolved_settings = ai_settings if ai_settings is not None else _load_ai_settings_safe()
-    if _should_use_ai(resolved_settings, matches):
-        ai_result = _try_generate_with_ai(kind, report_context, matches, resolved_settings)
-        if ai_result:
-            return ai_result
-    return _generate_fallback(kind, report_context, matches)
-
-
-def _should_use_ai(ai_settings: AISettings, matches: list[MatchResult]) -> typing.Any:
-    if not ai_settings.enabled:
-        return False
-    if not ai_settings.provider or not ai_settings.model:
-        return False
-    if not matches:
-        return False
-    return _confidence_rank(matches[0].confidence) >= _confidence_rank(ai_settings.confidence_threshold_generate)
-
-
-def _try_generate_with_ai(
-    kind: str,
-    report_context: dict[str, Any],
-    matches: list[MatchResult],
-    ai_settings: AISettings,
-) -> typing.Any:
-    return None
-
-
-def _generate_fallback(kind: str, report_context: dict[str, Any], matches: list[MatchResult]) -> typing.Any:
+def _generate_section(kind: str, report_context: dict[str, Any], matches: list[MatchResult]) -> typing.Any:
     pages = report_context.get("page_names") or []
     top = matches[0] if matches else None
     base_lines: list[typing.Any] = []
