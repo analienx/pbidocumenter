@@ -1,6 +1,7 @@
 """Table and card widgets for the Word document."""
 
 import typing
+from urllib.parse import urlsplit
 
 import docx
 from docx.enum.table import WD_TABLE_ALIGNMENT
@@ -72,10 +73,14 @@ def _add_hyperlink(
     bold: typing.Any = False,
     color: typing.Any = C.CHARCOAL,
 ) -> typing.Any:
-    """Add a clickable hyperlink to a paragraph.
+    """Add a clickable hyperlink to a paragraph (safe http/https/mailto URLs only).
 
-    Returns the run with the hyperlink.
+    Returns the hyperlink element, or the plain run when the URL scheme is unsafe.
     """
+    scheme = urlsplit(str(url or "").strip()).scheme.lower()
+    if scheme not in {"http", "https", "mailto"}:
+        return _run(paragraph, str(text or ""), size=size, bold=bold, color=color)
+
     # Create the hyperlink element
     part = paragraph.part
     r_id = part.relate_to(url, RELATIONSHIP_TYPE.HYPERLINK, is_external=True)
@@ -114,6 +119,7 @@ def _add_hyperlink(
 
     # Add the text content
     t_elem = OxmlElement("w:t")
+    t_elem.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
     t_elem.text = text
     run_element.append(t_elem)
 

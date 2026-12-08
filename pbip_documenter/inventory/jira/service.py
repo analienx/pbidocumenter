@@ -35,21 +35,22 @@ class JiraService:
         freshness_threshold_hours: int = 24,
         jql: str | None = None,
         fields: list[str] | None = None,
+        expand: list[str] | None = None,
+        page_size: int = JiraClient.DEFAULT_PAGE_SIZE,
     ) -> None:
         self.auth = auth
         self.cache_paths = cache_paths
-        self.client = JiraClient(auth)
+        self.client = JiraClient(auth, page_size=page_size)
         self.normalizer = JiraNormalizer()
         self.freshness_threshold_hours = freshness_threshold_hours
         self.jql = jql
         self.fields = fields
-        self._failed = False
-        self._previous_cache_dir: Path | None = None
+        self.expand = expand
 
     def _backup_existing_cache(self: typing.Any) -> typing.Any:
-        """Backup existing cache before refresh."""
+        """Backup existing cache before refresh when prior cache artifacts exist."""
         source_dir = self.cache_paths.get_source_dir(self.SOURCE_NAME)
-        if not source_dir.exists():
+        if not any(source_dir.iterdir()):
             return None
 
         backup_dir = source_dir.with_suffix(".backup")
@@ -157,6 +158,15 @@ class JiraService:
             "error": None,
         }
 
+        if not force:
+            existing = self.get_status()
+            if existing and existing.is_fresh():
+                result["success"] = True
+                result["records_normalized"] = existing.record_count
+                result["manifest_path"] = str(self.cache_paths.get_manifest_path(self.SOURCE_NAME))
+                result["skipped"] = True
+                return result
+
         backup_dir = None
         try:
             # Step 1: Backup existing cache
@@ -168,6 +178,7 @@ class JiraService:
             raw_issues = self.client.search_issues(
                 jql=self.jql,
                 fields=self.fields,
+                expand=self.expand,
             )
             self._save_raw_page(raw_issues, 0, "issues")
             result["records_fetched"] = len(raw_issues)
@@ -192,9 +203,6 @@ class JiraService:
             result["manifest_path"] = str(manifest_path)
             result["success"] = True
 
-            # Cleanup backup on success
-            self._cleanup_backup(backup_dir)
-
         except Exception as e:
             logger.exception("Jira refresh failed")
             result["error"] = str(e)
@@ -214,6 +222,8 @@ class JiraService:
                     error_summary=str(e)[:500],
                 )
                 result["manifest_path"] = str(manifest_path)
+        finally:
+            self._cleanup_backup(backup_dir)
 
         return result
 

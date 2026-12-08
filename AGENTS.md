@@ -48,7 +48,7 @@ The current GitHub default branch is `main`. Use the assigned task/PR base expli
 
 `pbip_documenter/` contains the Python package and CLI. Core parsing and analysis live in `analysis/`; Word generation is in `docx_render/`; Power BI/Jira inventory integrations and matching logic are under `inventory/`; higher-level orchestration belongs in `services/`. Keep shared helpers in `utils/` and dependency/configuration wiring in the existing top-level modules. Tests are colocated in `pbip_documenter/tests/` and named `test_*.py`.
 
-User PBIP inputs go in `Reports/`; generated `.docx` files go in `Exported Documents/`. Documentation and screenshots live in `docs/`, Word templates in `Templates/`, and Windows build helpers in `scripts/`. Treat `build/`, `dist/`, and generated documents as outputs, not source.
+User PBIP inputs go in `Reports/`; generated `.docx` files go in `Exported Documents/`. Documentation and screenshots live in `docs/`, the built-in Word template and logo in `pbip_documenter/assets/` (so an installed wheel carries them), your own templates in `Templates/`, and Windows build helpers in `scripts/`. Treat `build/`, `dist/`, and generated documents as outputs, not source.
 
 ## Build, Test, and Development Commands
 

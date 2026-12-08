@@ -73,7 +73,9 @@ def h2(doc: typing.Any, text: typing.Any) -> typing.Any:
     num, rest = _split_num(text)
     if BEAUTIFY and num:
         _hr(p, num + " ", 11, C.RUBINE)
-    _hr(p, rest or text, 11, C.PACIFIC)
+        _hr(p, rest or text, 11, C.PACIFIC)
+    else:
+        _hr(p, text, 11, C.PACIFIC)  # plain styling keeps the section number: it is part of the heading
     return p
 
 
@@ -84,7 +86,9 @@ def h3(doc: typing.Any, text: typing.Any) -> typing.Any:
     num, rest = _split_num(text)
     if BEAUTIFY and num:
         _hr(p, num + " ", 9.5, C.RUBINE)
-    _hr(p, rest or text, 9.5, C.PACIFIC)
+        _hr(p, rest or text, 9.5, C.PACIFIC)
+    else:
+        _hr(p, text, 9.5, C.PACIFIC)
     return p
 
 
@@ -153,14 +157,14 @@ def page_break(doc: typing.Any) -> typing.Any:
 
 
 def _is_page_break_paragraph(p: typing.Any) -> typing.Any:
-    """Check if paragraph contains only a page break."""
-    for r in p._element.iter(qn("w:r")):
-        for br in r.iter(qn("w:br")):
-            if br.get(qn("w:type")) == "page":
-                text_runs = list(r.iter(qn("w:t")))
-                if not text_runs:
-                    return True
-    return False
+    """A page break and nothing else: text anywhere in the paragraph makes it content, not layout.
+
+    Checked across the whole paragraph, because a paragraph the owner wrote can hold its text in one run and
+    a page break in the next, and removing it would take their words with it.
+    """
+    if "".join(p._element.itertext()).strip():
+        return False
+    return any(br.get(qn("w:type")) == "page" for br in p._element.iter(qn("w:br")))
 
 
 def _remove_unnecessary_breaks(doc: typing.Any) -> typing.Any:

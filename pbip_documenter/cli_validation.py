@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from typing import Any
+from zipfile import BadZipFile, ZipFile
 
 from copiloter import PbipProject, TmdlParser, build_project_summary
 
@@ -17,6 +19,9 @@ SCHEMA_VERSION = "1.0"
 
 
 REMEDIATION_HINTS = {
+    "OUTPUT_LOCKED": "Close the document in Word (or choose another --output) and rerun.",
+    "PREDECESSOR_OPEN": "Save and close the previous document in Word, then rerun; unsaved edits cannot be read.",
+    "UNEXPECTED_ERROR": "Rerun without --json to see the full traceback, and report it with the failing project layout.",
     "PATH_NOT_FOUND": "Choose an existing local PBIP project folder.",
     "NO_PROJECTS": "Pass a .pbip wrapper directory or a recognizable .Report / .SemanticModel project.",
     "INVALID_PROJECT": "Check the PBIP project structure and required component folders.",
@@ -38,6 +43,19 @@ REMEDIATION_HINTS = {
     "LOGO_INVALID": "Choose a PNG, JPEG or supported raster logo.",
     "OUTPUT_INVALID": "Provide a filename ending in .docx.",
     "OUTPUT_DIRECTORY_INVALID": "Choose an existing directory or a new path, not a file.",
+    "GENERATION_FAILED": "Nothing was published and the previous document is untouched. Fix the reason shown and rerun.",
+    "OUTPUT_MISSING": "The generator reported success but the file is missing or empty; rerun and check disk space.",
+    "OUTPUT_EDITED": "Edited or non-generated Word files are never replaced: choose another --output or move the file.",
+    "PREDECESSOR_AMBIGUOUS": "Pass --previous with the document to continue from, or --fresh to start a new lineage.",
+    "PREDECESSOR_IDENTITY_MISMATCH": "Choose the previous document of this report, or use --fresh.",
+    "PREDECESSOR_METADATA_UNSUPPORTED": "Upgrade PBIP Documenter, or pass --fresh to ignore that document.",
+    "PREDECESSOR_UNREADABLE": "Open the previous document in Word and save it again, or pass --fresh.",
+    "PREDECESSOR_CHANGED": "The previous document was saved during generation. Close Word and retry.",
+    "PREDECESSOR_TRACKED_CHANGES": "Accept or reject the tracked changes in Word, save, and retry.",
+    "VERSION_INVALID": "Use a document version such as 1.3 or 2.0.",
+    "VERSION_NOT_INCREASING": "Choose a document version greater than the previous document's version.",
+    "VERSION_REQUIRED": "The previous version is not major.minor; pass --document-version.",
+    "SOURCE_UNCHANGED": "Use --force to regenerate anyway.",
 }
 
 
@@ -180,26 +198,71 @@ def inventory(summary: dict[str, Any], *, details: bool = False) -> dict[str, An
     return result
 
 
+_SOURCE_SUFFIXES = {".pbip", ".pbir", ".pbism", ".tmdl", ".bim"}  # .bim: the legacy single-file model
+_SOURCE_JSON = {"diagramLayout.json", "report.json", "model.json", "dataModelSchema.json"}
+
+
+def logo_problem(logo: Path) -> dict[str, str] | None:
+    """Why this logo cannot be placed in the header, checked before anything is written."""
+    from docx.image.image import Image as DocxImage
+
+    from pbip_documenter.docx_render.template import LOGO_SUFFIXES
+
+    if not logo.is_file():
+        return diagnostic("LOGO_NOT_FOUND", "error", "Logo path does not exist", str(logo))
+    if logo.suffix.lower() == ".svg":
+        return diagnostic("LOGO_INVALID", "error", f"{logo.name}: SVG logos are not supported; export a PNG")
+    try:
+        if logo.suffix.lower() not in LOGO_SUFFIXES:
+            raise ValueError(logo.suffix)
+        DocxImage.from_file(str(logo))
+    except Exception:
+        return diagnostic("LOGO_INVALID", "error", f"{logo.name} is not a readable PNG, JPEG, GIF, BMP or TIFF image")
+    return None
+
+
+def template_problem(template: Path) -> dict[str, str] | None:
+    """Why this Word template cannot be used; both CLIs refuse the same files."""
+    if not template.is_file():
+        return diagnostic("TEMPLATE_NOT_FOUND", "error", "Explicit Word template does not exist", str(template))
+    if template.suffix.lower() != ".docx":
+        return diagnostic("TEMPLATE_INVALID", "error", "Template must be a .docx file", str(template))
+    try:
+        with ZipFile(template) as package:
+            if "word/document.xml" not in package.namelist():
+                return diagnostic("TEMPLATE_INVALID", "error", "Template is not a valid Word document",
+                                  str(template))
+    except (OSError, BadZipFile):
+        return diagnostic("TEMPLATE_INVALID", "error", "Template is not a valid DOCX archive", str(template))
+    return None
+
+
 def _source_files(project: PbipProject) -> list[Path]:
     """Collect supported PBIP sources, excluding artifacts and symlink escapes."""
     root = project.project_dir.resolve()
     result: list[Path] = []
-    for path in root.rglob("*"):
-        if not path.is_file():
-            continue
-        relative = path.relative_to(root)
-        if any(part.startswith(".") and part != ".platform" for part in relative.parts):
-            continue
-        if not path.resolve().is_relative_to(root):
-            continue
-        suffix = path.suffix.lower()
-        if suffix not in {".pbip", ".pbir", ".pbism", ".tmdl"}:
-            if path.name != ".platform" and not (
-                suffix == ".json"
-                and ("definition" in relative.parts or path.name == "diagramLayout.json")
-            ):
+    for folder, subfolders, names in os.walk(root):
+        # Prune hidden trees (.git above all) instead of walking them and filtering afterwards.
+        subfolders[:] = sorted(d for d in subfolders if not d.startswith("."))
+        for name in sorted(names):
+            path = Path(folder) / name
+            if not path.is_file():
                 continue
-        result.append(path)
+            relative = path.relative_to(root)
+            if any(part.startswith(".") and part != ".platform" for part in relative.parts):
+                continue
+            if not path.resolve().is_relative_to(root):
+                continue
+            suffix = path.suffix.lower()
+            if suffix not in _SOURCE_SUFFIXES:
+                # Report and theme JSON belong to the source; everything else beside it does not.
+                reported = suffix == ".json" and (
+                    "definition" in relative.parts or name in _SOURCE_JSON
+                    or "RegisteredResources" in relative.parts or relative.parts[-2:-1] == ("StaticResources",)
+                )
+                if name != ".platform" and not reported:
+                    continue
+            result.append(path)
     return sorted(result, key=lambda path: path.relative_to(root).as_posix())
 
 
@@ -208,8 +271,10 @@ def source_fingerprint(project: PbipProject) -> str:
     digest = hashlib.sha256()
     root = project.project_dir.resolve()
     for file in _source_files(project):
-        digest.update(file.relative_to(root).as_posix().encode("utf-8"))
-        digest.update(bytes([0]))
+        relative = file.relative_to(root).as_posix().encode("utf-8")
+        # Length-delimited, so no combination of a file name and its content can imitate another pair.
+        digest.update(f"{len(relative)}:{file.stat().st_size}:".encode())
+        digest.update(relative)
         with file.open("rb") as stream:
             for chunk in iter(lambda: stream.read(1024 * 1024), b""):
                 digest.update(chunk)

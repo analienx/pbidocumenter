@@ -1,15 +1,26 @@
 """Power BI Admin API client with retry and throttling handling."""
 
 import logging
+import posixpath
 import time
 import typing
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import quote, unquote, urlsplit
 
 import requests
 
 logger = logging.getLogger(__name__)
+_MAX_RETRY_AFTER_SECONDS = 300.0
+
+
+def _retry_delay(raw_header: str | None, default: float) -> float:
+    if raw_header is not None:
+        try:
+            return max(0.0, min(float(raw_header.strip()), _MAX_RETRY_AFTER_SECONDS))
+        except ValueError:
+            pass
+    return max(0.0, min(default, _MAX_RETRY_AFTER_SECONDS))
 
 
 @dataclass
@@ -40,23 +51,17 @@ class PowerBIClient:
         }
 
     def _handle_throttle(self: typing.Any, response: requests.Response, attempt: int) -> typing.Any:
-        """
-        Handle throttling by checking for 429 status.
-        Returns True if should retry.
-        """
-        if response.status_code == 429:
-            retry_after = int(response.headers.get("Retry-After", self.BACKOFF_BASE_SECONDS * (2**attempt)))
+        """Handle throttling (429). Sleeps and returns True only when retries remain."""
+        if response.status_code == 429 and attempt < self.MAX_RETRIES - 1:
+            retry_after = _retry_delay(response.headers.get("Retry-After"), self.BACKOFF_BASE_SECONDS * (2**attempt))
             logger.warning(f"Throttled (429). Waiting {retry_after}s before retry {attempt + 1}")
             time.sleep(retry_after)
             return True
         return False
 
     def _handle_error(self: typing.Any, response: requests.Response, attempt: int) -> typing.Any:
-        """
-        Handle other errors with exponential backoff.
-        Returns True if should retry.
-        """
-        if response.status_code >= 500:
+        """Handle 5xx errors with exponential backoff when retries remain."""
+        if response.status_code >= 500 and attempt < self.MAX_RETRIES - 1:
             backoff = self.BACKOFF_BASE_SECONDS * (2**attempt)
             logger.warning(f"Server error {response.status_code}. Waiting {backoff}s before retry {attempt + 1}")
             time.sleep(backoff)
@@ -113,7 +118,7 @@ class PowerBIClient:
             if isinstance(data, list):
                 batch = data
             elif isinstance(data, dict):
-                batch = data.get("value", [data])
+                batch = data.get("value", [] if not data else [data])
             else:
                 raise ValueError("Power BI API pagination response must be a JSON object or list")
             if not isinstance(batch, list):
@@ -127,13 +132,16 @@ class PowerBIClient:
             if state.next_link:
                 next_url = urlsplit(state.next_link)
                 base = urlsplit(self.BASE_URL)
+                decoded_path = unquote(next_url.path)
+                normalized_path = posixpath.normpath(decoded_path)
                 if (
                     next_url.scheme != "https"
                     or next_url.hostname != base.hostname
                     or next_url.port is not None
                     or next_url.username is not None
                     or next_url.password is not None
-                    or not next_url.path.startswith(base.path + "/")
+                    or ".." in decoded_path.split("/")
+                    or not normalized_path.startswith(base.path + "/")
                 ):
                     raise ValueError("Untrusted Power BI continuation URL; bearer token not sent")
                 url = state.next_link
@@ -161,5 +169,8 @@ class PowerBIClient:
 
     def get_reports_in_group(self: typing.Any, group_id: str) -> typing.Any:
         """Get reports within a specific workspace (for testing/deep-dive)."""
-        logger.info(f"Fetching reports in group {group_id}")
-        return self._paginate(f"groups/{group_id}/reports")
+        clean_id = str(group_id or "").strip()
+        if not clean_id or "/" in clean_id or "\\" in clean_id or ".." in clean_id:
+            raise ValueError(f"Invalid Power BI group_id: {group_id!r}")
+        logger.info(f"Fetching reports in group {clean_id}")
+        return self._paginate(f"groups/{quote(clean_id, safe='')}/reports")

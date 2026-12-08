@@ -17,8 +17,12 @@ from pbip_documenter.analysis.connectors import _detect_connectors, _scan_all_so
 from pbip_documenter.analysis.dax import _dax_pattern, _transforms
 from pbip_documenter.analysis.lineage import insert_lineage_diagram
 from pbip_documenter.analysis.observations import generate_observations
+from pbip_documenter.analysis.registries import _DECO_VTS, _SLICER_VTS, storage_mode, table_role
 from pbip_documenter.analysis.schema import insert_star_schema
 from pbip_documenter.config import _SCHEMA_LANDSCAPE_MARGIN_CM, FONT, C
+from pbip_documenter.continuity.fields import SCOPE_DEFAULT, SUPPORT_CUSTOM_DEFAULT
+from pbip_documenter.continuity.plan import Context
+from pbip_documenter.docx_render.diagrams import reset_diagram_state
 from pbip_documenter.docx_render.navigation import add_navigation, bookmark_navigation_targets
 from pbip_documenter.docx_render.pagination import (
     _BLOCK_BUFFER_IN,
@@ -39,7 +43,12 @@ from pbip_documenter.docx_render.tables import (
     obs_card,
     prop_table,
 )
-from pbip_documenter.docx_render.template import _clear_template_body, _update_template_header
+from pbip_documenter.docx_render.template import (
+    _clear_template_body,
+    _set_header_ids,
+    _update_template_header,
+    mark_toc_dirty,
+)
 from pbip_documenter.docx_render.typography import (
     _remove_unnecessary_breaks,
     _run,
@@ -289,28 +298,6 @@ def _naming_convention_observations(sm: typing.Any) -> typing.Any:
     return observations
 
 
-def _render_generated_section(doc: typing.Any, title: typing.Any, section: typing.Any) -> typing.Any:
-    h2(doc, title)
-    if not section:
-        suggested(doc, "No generated content available.")
-        return
-
-    body(doc, section.text)
-    if section.assumptions:
-        h3(doc, "Assumptions")
-        for item in section.assumptions:
-            suggested_bullet(doc, item)
-    if section.missing_information:
-        h3(doc, "Missing information to confirm")
-        for item in section.missing_information:
-            suggested_bullet(doc, item)
-    if section.traceability_notes:
-        h3(doc, "Traceability notes")
-        for item in section.traceability_notes:
-            bullet_item(doc, item)
-    callout(doc, f"Generated source: {section.source}")
-
-
 def _join_list(values: typing.Any, empty: typing.Any = "—") -> typing.Any:
     vals = [str(v) for v in (values or []) if v not in (None, "", "(not found)")]
     return ", ".join(vals) if vals else empty
@@ -533,7 +520,6 @@ def _render_visual_actions(
         act = v["action"]
         act_type = act.get("type", "?")
         visual_label = v.get("button_text", "") or v.get("visual_type", "?")
-        v.get("id", "")[:8]
 
         target = "\u2014"
         detail = "\u2014"
@@ -904,7 +890,11 @@ def build_doc(
     logo_path: typing.Any = None,
     template_path: typing.Any = None,
     augmentation: typing.Any = None,
+    continuity: typing.Any = None,
 ) -> typing.Any:
+    reset_diagram_state()
+    if continuity is None:
+        continuity = Context("1.0", None, mode)
     LOCAL_ONLY = os.environ.get("PBIP_DOCUMENTER_LOCAL_ONLY", "1").lower() not in ("0", "false", "no")
     if LOCAL_ONLY:
         augmentation = None
@@ -919,10 +909,13 @@ def build_doc(
     compatibility_level = sm.get("compatibility_level", "\u2014")
 
     if template_path and os.path.isfile(template_path):
-        print(f"  Using template: {template_path}")
         doc = Document(template_path)
         _clear_template_body(doc)
-        _update_template_header(doc, report_name, rpt.get("logical_id", ""), sm.get("logical_id", ""))
+        mark_toc_dirty(doc)
+        _update_template_header(
+            doc, report_name, rpt.get("logical_id", ""), sm.get("logical_id", ""), version=continuity.version,
+            logo=logo_path,
+        )
         # Capture template header/footer refs immediately while intact —
         # before any section breaks overwrite them.
 
@@ -950,8 +943,10 @@ def build_doc(
         doc,
         [
             ("Solution / Report Name", report_name),
-            ("Project / CMDB ID", rpt.get("logical_id", "\u2014")),
-            ("Version", "1.0"),
+            ("Report ID", rpt.get("logical_id", "\u2014")),
+            ("Document ID", "[To be confirmed]"),
+            ("CMDB ID", "[To be confirmed]"),
+            ("Version", continuity.version),
             ("Document Date", datetime.now().strftime("%Y-%m-%d")),
             ("Document Owner", "[To be confirmed]"),
             ("Business Owner", "[To be confirmed]"),
@@ -959,6 +954,7 @@ def build_doc(
             ("Related Change / Release", "[To be confirmed]"),
         ],
     )
+    continuity.mark_summary(doc)
 
     h1(doc, "1. Purpose and scope")
     callout(
@@ -978,11 +974,14 @@ def build_doc(
     suggested(doc, "List user groups, the pages they use, and decisions they make.")
     h2(doc, "1.3 In scope")
     total_m = sum(len(t.get("measures", [])) for t in tables)
-    suggested(
+    body(
         doc,
-        f"{len(pages)} pages \u2014 {', '.join(p.get('display_name', '?') for p in pages)}. "
+        f"Automatically documented coverage: {len(pages)} pages \u2014 "
+        f"{', '.join(p.get('display_name', '?') for p in pages)}. "
         f"{len(tables)} tables, {total_m} measures. Data from {len(set(sm.get('data_sources', [])))} source(s).",
     )
+    h3(doc, "Business scope")
+    suggested(doc, SCOPE_DEFAULT.removeprefix("[SUGGESTED] "))
     h2(doc, "1.4 Out of scope")
     # PBIP metadata does not establish business exclusions or deployment SLAs.
     # In particular, generic exclusions can contradict model facts such as a
@@ -1158,18 +1157,11 @@ def build_doc(
     trows: list[typing.Any] = []
     for t in tables:
         n = t.get("name") or "?"
-        role = (
-            "Fact"
-            if any(n.lower().startswith(p) for p in ("fact_", "fct_"))
-            else "Dimension"
-            if any(n.lower().startswith(p) for p in ("dim_", "dimension_"))
-            else "Other"
-        )
         trows.append(
             [
                 n,
-                role,
-                "Import",
+                table_role(n),
+                storage_mode(t),
                 str(len(t.get("columns", []))),
                 str(len(t.get("measures", []))),
                 "Yes" if t.get("is_hidden") else "",
@@ -1349,8 +1341,9 @@ def build_doc(
     for pg in pages:
         vts = pg.get("visual_type_summary", {})
         tot = pg.get("visual_count", len(pg.get("visuals", [])))
-        dv = sum(v for k, v in vts.items() if k not in ("shape", "basicShape", "image", "textbox"))
-        sl = vts.get("slicer", 0) + vts.get("advancedSlicerVisual", 0)
+        # Slicers are counted once, in their own column; Decorative is what is left after both.
+        dv = sum(v for k, v in vts.items() if k not in _SLICER_VTS and k not in _DECO_VTS)
+        sl = sum(v for k, v in vts.items() if k in _SLICER_VTS)
         pgrows.append(
             [pg.get("display_name", "?"), pg.get("type", "Standard"), str(tot), str(dv), str(sl), str(tot - dv - sl)]
         )
@@ -1403,12 +1396,11 @@ def build_doc(
             f"Report page \u2014 {pg_name}{(' [' + pg_type + ']') if pg_type and pg_type.lower() != 'standard' else ''}"
         )
         visuals = pg.get("visuals", [])
-        slicers = [v for v in visuals if v.get("visual_type", "") in ("slicer", "advancedSlicerVisual")]
+        slicers = [v for v in visuals if v.get("visual_type", "") in _SLICER_VTS]
         dvis = [
             v
             for v in visuals
-            if v.get("visual_type", "")
-            not in ("slicer", "advancedSlicerVisual", "shape", "basicShape", "image", "textbox")
+            if v.get("visual_type", "") not in _SLICER_VTS and v.get("visual_type", "") not in _DECO_VTS
         ]
 
         # --- PAGE BREAK DECISION (before heading is rendered) ---
@@ -1592,8 +1584,6 @@ def build_doc(
     else:
         h2(doc, "3.5 Data security")
         body(doc, "No RLS roles were detected in the local semantic model. Effective workspace access and any external row/object security require separate confirmation.")
-        if report_name.startswith("MSL"):
-            callout(doc, "[Note: MSL reports typically require RLS. Verify if this is intentional.]")
 
     page_break(doc)
     h2(doc, "3.6 Technical observations")
@@ -1816,6 +1806,8 @@ def build_doc(
             ]
         )
     data_table(doc, ["Scenario", "Likely Cause", "Resolution"], scenarios, [2200, 3800, 4034], compact=True)
+    h3(doc, "Organisation-specific support scenarios")
+    suggested(doc, SUPPORT_CUSTOM_DEFAULT.removeprefix("[SUGGESTED] "))
 
     h2(doc, "4.3 Manual maintenance activities")
     suggested_bullet(doc, "Update region mapping file when new company codes are added")
@@ -1829,11 +1821,14 @@ def build_doc(
     data_table(
         doc,
         ["Version", "Date", "Author", "Change"],
-        [["1.0", datetime.now().strftime("%Y-%m-%d"), "[Document Owner]", "Initial version"], ["", "", "", ""]],
+        continuity.history(),
         [1200, 1800, 2500, 4534],
         compact=True,
     )
 
+    continuity.finish(doc)
+    if template_path:  # the header repeats the IDs, so it must follow the carried-forward owner value
+        _set_header_ids(doc, continuity.field_text(doc, "doc.id"), continuity.field_text(doc, "doc.cmdb_id"))
     _remove_unnecessary_breaks(doc)
     bookmark_navigation_targets(doc)
     return doc

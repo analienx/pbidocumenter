@@ -32,6 +32,8 @@ DEPENDENCY_PROFILES: Mapping[str, tuple[Dependency, ...]] = {
     "inventory": (
         Dependency("requests", "requests>=2.28.0"),
         Dependency("msal", "msal>=1.20.0"),
+        Dependency("pandas", "pandas>=1.5.0"),
+        Dependency("pyarrow", "pyarrow>=12.0.0"),
         Dependency("azure.identity", "azure-identity>=1.15.0"),
         Dependency("azure.keyvault.secrets", "azure-keyvault-secrets>=4.7.0"),
     ),

@@ -22,9 +22,17 @@ class CachePaths:
         path.mkdir(parents=True, exist_ok=True)
         return path
 
+    @staticmethod
+    def _safe_segment(value: str, label: str) -> str:
+        clean = str(value or "").strip()
+        if not clean or clean in {".", ".."} or "/" in clean or "\\" in clean or Path(clean).is_absolute():
+            raise ValueError(f"Invalid cache {label}: {value!r}")
+        return clean
+
     def get_source_dir(self: typing.Any, source: str) -> typing.Any:
         """Get the root directory for one inventory source."""
-        path = self.get_inventory_path() / source
+        safe = self._safe_segment(source, "source")
+        path = self.get_inventory_path() / safe
         path.mkdir(parents=True, exist_ok=True)
         return path
 
@@ -38,13 +46,13 @@ class CachePaths:
         """Get a normalized cache artifact path."""
         directory = self.get_source_dir(source) / "curated"
         directory.mkdir(parents=True, exist_ok=True)
-        return directory / filename
+        return directory / self._safe_segment(filename, "filename")
 
     def get_export_path(self: typing.Any, source: str, filename: str) -> typing.Any:
         """Get a human-readable export artifact path."""
         directory = self.get_source_dir(source) / "exports"
         directory.mkdir(parents=True, exist_ok=True)
-        return directory / filename
+        return directory / self._safe_segment(filename, "filename")
 
     def get_manifest_path(self: typing.Any, source: str) -> typing.Any:
         """Get the source refresh manifest path."""

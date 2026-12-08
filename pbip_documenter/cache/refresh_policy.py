@@ -2,7 +2,7 @@
 
 import typing
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from pathlib import Path
 
@@ -49,8 +49,13 @@ class RefreshPolicy:
         if cache_file and not cache_file.exists():
             return RefreshDecision.REFRESH
 
-        # Check age
-        age = datetime.utcnow() - entry.updated_at
+        # Check age using timezone-aware UTC timestamps
+        updated = (
+            entry.updated_at.replace(tzinfo=timezone.utc)
+            if entry.updated_at.tzinfo is None
+            else entry.updated_at.astimezone(timezone.utc)
+        )
+        age = datetime.now(timezone.utc) - updated
         if age > timedelta(hours=self.max_age_hours):
             return RefreshDecision.REFRESH
 

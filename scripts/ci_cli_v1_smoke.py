@@ -84,10 +84,18 @@ def main() -> None:
         assert manifest["document_sha256"] == result["artifacts"][0]["document_sha256"]
         assert manifest["source_sha256"] == result["projects"][0]["source_sha256"]
         assert len(manifest["document_sha256"]) == 64
-        code, replay = run(
+        # Unchanged source and settings: already current, nothing is rewritten.
+        code, current = run(
             executable, root, "generate", str(EXAMPLE),
             "--mode", "default", "--strict", "--output", str(destination),
             "--manifest", "--no-overwrite",
+        )
+        assert code == 0 and current["outputs"] == [] and current["continuity"][0]["status"] == "current"
+        assert any(d["code"] == "SOURCE_UNCHANGED" for d in current["diagnostics"])
+        code, replay = run(
+            executable, root, "generate", str(EXAMPLE),
+            "--mode", "default", "--strict", "--output", str(destination),
+            "--manifest", "--no-overwrite", "--force",
         )
         assert code == 2
         assert any(d["code"] == "OUTPUT_EXISTS" for d in replay["diagnostics"])
@@ -97,6 +105,16 @@ def main() -> None:
             assert "word/document.xml" in archive.namelist()
             xml = archive.read("word/document.xml")
             assert b"wpg:wgp" in xml and b"wps:wsp" in xml, "Native editable Word diagrams missing"
+
+        # The built-in logo is package data. An installed wheel carries no Word template, so use the repository's:
+        # if packaging drops the PNG the header quietly falls back to the "ORG logo" placeholder text.
+        # No --template: the installed package must bring its own, header logo included.
+        templated = root / "contoso-templated.docx"
+        code, _ = run(executable, root, "generate", str(EXAMPLE), "--output", str(templated))
+        assert code == 0 and templated.is_file()
+        with ZipFile(templated) as archive:
+            headers = [n for n in archive.namelist() if n.startswith("word/header") and n.endswith(".xml")]
+            assert any(b"<pic:pic" in archive.read(n) for n in headers), "Built-in header logo missing: packaging?"
 
         broken_project = root / "Broken"
         bad = broken_project / "Broken.SemanticModel" / "definition" / "tables"

@@ -165,9 +165,9 @@ class TestPowerBINormalizer:
 
         df = self.normalizer.normalize_reports([report], groups, apps)
 
-        # originalReportId is only set when is_original_report=False
-        assert df.iloc[0]["is_original_report"]
-        assert df.iloc[0]["original_report_id"] is None
+        # originalReportId indicates this report is a copy of another report
+        assert not df.iloc[0]["is_original_report"]
+        assert df.iloc[0]["original_report_id"] == "report-original"
 
     def test_strip_report_names(self: typing.Any) -> typing.Any:
         """Test that report names are trimmed."""

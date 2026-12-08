@@ -1,6 +1,7 @@
 """Normalization and deduplication for Power BI data."""
 
 import logging
+import re
 import typing
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -58,9 +59,9 @@ class PowerBINormalizer:
         """
         logger.info(f"Normalizing {len(reports)} reports from {len(groups)} workspaces")
 
-        # Build lookup maps
-        group_map = {g.get("id"): g.get("name", "Unknown") for g in groups}
-        app_map = {a.get("id"): a.get("name", "Unknown") for a in apps}
+        # Build lookup maps (skip items without valid IDs)
+        group_map = {str(g["id"]): str(g.get("name") or "Unknown") for g in groups if g.get("id")}
+        app_map = {str(a["id"]): str(a.get("name") or "Unknown") for a in apps if a.get("id")}
 
         # Track seen reports for deduplication
         seen_ids: set[str] = set()
@@ -87,15 +88,16 @@ class PowerBINormalizer:
             return None
 
         # Determine workspace
-        workspace_id = report.get("groupId") or report.get("workspaceId", "")
+        workspace_id = str(report.get("groupId") or report.get("workspaceId") or "")
         workspace_name = group_map.get(workspace_id, "Unknown")
 
-        # Check for duplicates
-        is_original = report_id not in seen_ids
+        # Track seen report IDs and preserve originalReportId when present (e.g., app report copies)
+        original_report_id = report.get("originalReportId") or None
+        is_original = report_id not in seen_ids and original_report_id is None
         seen_ids.add(report_id)
 
         # Extract report type
-        raw_type = report.get("reportType", "")
+        raw_type = report.get("reportType") or ""
         report_type = self.REPORT_TYPE_MAPPINGS.get(raw_type, str(raw_type).lower() if raw_type else None)
 
         # Parse timestamps
@@ -108,7 +110,7 @@ class PowerBINormalizer:
 
         return NormalizedReport(
             report_id=report_id,
-            name=report.get("name", "").strip(),
+            name=str(report.get("name") or "").strip(),
             web_url=report.get("webUrl"),
             embed_url=report.get("embedUrl"),
             dataset_id=report.get("datasetId"),
@@ -120,18 +122,21 @@ class PowerBINormalizer:
             created_at=created_at,
             modified_at=modified_at,
             is_original_report=is_original,
-            original_report_id=report.get("originalReportId") if not is_original else None,
+            original_report_id=original_report_id,
             static_source=self._is_static_report(report),
         )
 
     def _parse_datetime(self: typing.Any, value: str | None) -> typing.Any:
-        """Parse ISO datetime string."""
+        """Parse ISO datetime string (including 7-digit .NET fractional seconds on Python 3.10+)."""
         if not value:
             return None
         try:
-            # Handle both with and without timezone
-            value = value.replace("Z", "+00:00")
-            return datetime.fromisoformat(value)
+            text = str(value).strip()
+            if text.endswith("Z"):
+                text = text[:-1] + "+00:00"
+            text = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", text)
+            text = re.sub(r"\.(\d{6})\d+", r".\1", text)
+            return datetime.fromisoformat(text)
         except (ValueError, TypeError) as e:
             logger.warning(f"Failed to parse datetime: {value}, error: {e}")
             return None

@@ -49,4 +49,5 @@ def test_get_windows_downloads_dir_reads_registry_on_windows(monkeypatch: pytest
         r"Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders",
     )
     query_value.assert_called_once()
+    assert query_value.call_args[0][1] == "{374DE290-123F-4565-9164-39C4925E467B}"
     expand.assert_called_once_with(r"%USERPROFILE%\Downloads")

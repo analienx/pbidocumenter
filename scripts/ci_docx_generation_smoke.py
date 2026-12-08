@@ -39,9 +39,11 @@ def _assert_valid_docx(path: Path) -> None:
         assert len(starts) >= 10 and len(starts) == len(ends), (
             f"Missing or unmatched DrawingML connector endpoints: {path}"
         )
-        assert not any(f.startswith("word/media/") for f in archive.namelist()), (
-            f"Public Contoso fixture unexpectedly embeds raster images: {path}"
-        )
+        # The page-header logo is the only picture allowed: diagrams must stay editable Word shapes.
+        body_rels = archive.read("word/_rels/document.xml.rels").decode("utf-8")
+        assert "media/" not in body_rels, f"Public Contoso fixture unexpectedly embeds raster images: {path}"
+        header_media = {f for f in archive.namelist() if f.startswith("word/media/")}
+        assert len(header_media) <= 1, f"More pictures than the header logo: {sorted(header_media)}"
 
     doc = Document(path)
     from docx.oxml.ns import qn
@@ -51,7 +53,13 @@ def _assert_valid_docx(path: Path) -> None:
     required = {
         "toc_control", "toc_scope", "toc_operations", "toc_technical", "toc_support", "toc_revision"
     }
-    assert required <= linked & targets, "Generated DOCX has no working linked contents"
+    fields = "".join(t.text or "" for t in doc.element.body.iter(qn("w:instrText")))
+    refreshed = "TOC" in fields and any(
+        c.get(qn("w:dirty")) == "true" for c in doc.element.body.iter(qn("w:fldChar"))
+    )
+    assert refreshed or required <= linked & targets, (
+        "Generated DOCX has neither a refreshing table of contents nor a working linked contents list"
+    )
     assert len(doc.tables) >= 3, f"No substantive specification tables: {path}"
     assert any(p.style.name.startswith("Heading") for p in doc.paragraphs), f"No Word heading styles: {path}"
     content = "\n".join(
@@ -83,6 +91,7 @@ def main() -> None:
                     mode,
                     "--output",
                     str(output),
+                    "--fresh",  # both modes are independent v1.0 showcase documents
                 ],
                 cwd=workdir,
                 capture_output=True,

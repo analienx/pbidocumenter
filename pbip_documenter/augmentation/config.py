@@ -36,6 +36,8 @@ class AISettings:
             return cls()
 
         data = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            raise ValueError(f"AI settings file must contain a JSON object: {path}")
         return cls(
             enabled=bool(data.get("enabled", False)),
             provider=str(data.get("provider", "")),

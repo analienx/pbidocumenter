@@ -55,25 +55,39 @@ def verify_desktop_capture(run_dir: Path, report: Path, source_sha: str,
     readback verifies the capture-manifest's exact PID, current PBIP identity,
     source SHA and complete on-disk PNG content fingerprints.
     """
-    if not isinstance(pid, int) or pid <= 0:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
         raise ValueError("positive exact Desktop PID required")
     capture = next((stage for stage in stages
                     if isinstance(stage, dict)
                     and stage.get("stage") == "baseline_capture"), None)
     if not isinstance(capture, dict) or capture.get("status") != "pass":
         return {"status": "not_verified", "page_count": 0}
+    run_dir_resolved = run_dir.resolve(strict=True)
     folder = run_dir / "renders-baseline"
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError("native capture folder missing or symlinked")
+    folder_resolved = folder.resolve(strict=True)
+    if not folder_resolved.is_relative_to(run_dir_resolved):
+        raise ValueError("native capture folder escaped run directory")
     path = folder / "capture-manifest.json"
-    if path.is_symlink():
-        raise ValueError("native capture manifest symlink refused")
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("native capture manifest missing or symlinked")
+    if not path.resolve(strict=True).is_relative_to(folder_resolved):
+        raise ValueError("native capture manifest escaped capture folder")
     manifest = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("native capture manifest must be a JSON object")
     desktop = manifest.get("desktop", {})
+    save_state = desktop.get("save_state") if isinstance(desktop, dict) else None
+    desktop_report = desktop.get("report") if isinstance(desktop, dict) else None
     images = manifest.get("page_images", {})
     checksums = manifest.get("files", {})
     expected_pbip = report.with_suffix(".pbip")
     if (not isinstance(desktop, dict) or desktop.get("pid") != pid
-            or desktop.get("save_state", {}).get("reported_unsaved") is not False
-            or Path(desktop.get("report", "")).resolve() != expected_pbip.resolve()
+            or not isinstance(save_state, dict)
+            or save_state.get("reported_unsaved") is not False
+            or not isinstance(desktop_report, str) or not desktop_report.strip()
+            or Path(desktop_report).resolve() != expected_pbip.resolve()
             or manifest.get("source_sha256") != source_sha
             or not isinstance(images, dict) or not images
             or not isinstance(checksums, dict)
@@ -84,7 +98,8 @@ def verify_desktop_capture(run_dir: Path, report: Path, source_sha: str,
                 or not relative.lower().endswith(".png")):
             raise ValueError("unsafe native capture filename")
         picture = folder / relative
-        if picture.is_symlink() or not picture.is_file():
+        if (picture.is_symlink() or not picture.is_file()
+                or not picture.resolve(strict=True).is_relative_to(folder_resolved)):
             raise ValueError("native capture PNG missing/symlinked")
         content = picture.read_bytes()
         if (len(content) < 1024 or not content.startswith(b"\x89PNG\r\n\x1a\n")
@@ -111,12 +126,23 @@ def quality(
 ) -> dict[str, Any]:
     """Delegate to VQS and verify its signed-in-source sealed run status."""
     rid = run_id or "quality-" + uuid.uuid4().hex[:16]
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", rid):
+    if (
+        not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,79}", rid)
+        or rid.lower() == "candidates"
+        or rid.endswith(".")
+        or ".." in rid
+    ):
         return blocked("invalid run ID", rid)
+    if isinstance(timeout, bool) or not isinstance(timeout, int) or timeout < 1:
+        return blocked("timeout must be positive", rid)
     if mode not in ("repair", "review") or scope not in ("static", "desktop"):
         return blocked("invalid quality mode/scope", rid)
-    if (scope == "desktop" and (pid is None or pid < 1)
-            or scope == "static" and pid is not None):
+    if (
+        scope == "desktop"
+        and (pid is None or isinstance(pid, bool) or not isinstance(pid, int) or pid < 1)
+        or scope == "static"
+        and pid is not None
+    ):
         return blocked("Desktop PID required only for desktop mode", rid)
     if scope == "desktop" and config_path is None:
         return blocked("Desktop scope requires explicit authorized --config", rid)
@@ -173,6 +199,8 @@ def quality(
             timeout=timeout, check=False, env=env,
         )
         result = json.loads(primary.stdout)
+        if not isinstance(result, dict):
+            raise ValueError("VQS output must be a JSON object")
         verdict = result["verdict"]
         if (verdict not in EXIT or primary.returncode != EXIT[verdict]
                 or result.get("run_id") != rid
@@ -182,7 +210,11 @@ def quality(
         if manifest_file.is_symlink():
             raise ValueError("symlinked evidence not accepted")
         manifest = json.loads(manifest_file.read_text(encoding="utf-8"))
-        params = manifest["params"]
+        if not isinstance(manifest, dict):
+            raise ValueError("sealed VQS manifest must be a JSON object")
+        params = manifest.get("params")
+        if not isinstance(params, dict):
+            raise ValueError("sealed VQS manifest params missing")
         if (manifest.get("sealed") is not True
                 or manifest.get("pipeline") != "vqs.run/1"
                 or manifest.get("run_id") != rid
@@ -191,8 +223,7 @@ def quality(
                     "blocked": "blocked",
                 }[verdict]
                 or params.get("mode") != mode or params.get("scope") != scope
-                or params.get("config_sha256") != config_sha
-                and explicit_config is not None
+                or (explicit_config is not None and params.get("config_sha256") != config_sha)
                 or Path(params["report_dir"]).resolve() != report):
             raise ValueError("sealed VQS manifest does not match source")
         sha = params.get("source_sha256")
@@ -208,14 +239,20 @@ def quality(
             timeout=timeout, check=False,
         )
         status = json.loads(verified.stdout)
-        sealed = status.get("provenance", {}).get("manifest", {})
+        if not isinstance(status, dict):
+            raise ValueError("VQS run-status must be a JSON object")
+        provenance = status.get("provenance")
+        sealed = provenance.get("manifest") if isinstance(provenance, dict) else None
+        sealed_params = sealed.get("params") if isinstance(sealed, dict) else None
         if (verified.returncode != EXIT[verdict]
                 or status.get("verdict") != verdict
                 or status.get("run_id") != rid
                 or Path(status["run_dir"]).resolve() != run_dir
+                or not isinstance(sealed, dict)
+                or not isinstance(sealed_params, dict)
                 or sealed.get("sealed_sha256") != manifest.get("sealed_sha256")
                 or sealed.get("events_sha256") != manifest.get("events_sha256")
-                or sealed.get("params", {}).get("source_sha256") != sha):
+                or sealed_params.get("source_sha256") != sha):
             raise ValueError("VQS event-chain verification mismatch")
         if not source_matches(report, sha):
             raise ValueError("original report changed during VQS execution")
@@ -247,7 +284,7 @@ def quality(
                 "desktop_modeling_ready": bool(
                     isinstance(native_capture, dict)
                     and native_capture.get("local_model_ready") is True)}
-    except (OSError, ValueError, KeyError, TypeError, ImportError,
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ImportError,
             subprocess.TimeoutExpired) as exc:
         return blocked(f"VQS evidence unavailable: {type(exc).__name__}: {exc}", rid)
 

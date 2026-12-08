@@ -60,7 +60,7 @@ def prepare_downloads(
     if config is None:
         try:
             config = DownloadConfig.from_env()
-        except (KeyError, TypeError, DownloadConfigError) as e:
+        except (KeyError, TypeError, ValueError, OSError, DownloadConfigError) as e:
             logger.warning(f"Download config not available: {e}")
             logger.warning("Skipping downloads. Configure inventory.settings.json to enable.")
             return {}
@@ -204,7 +204,7 @@ def prepare_status(
         lines.append(f"   Location: {downloads_cache}")
 
         # List files
-        files = list(downloads_cache.iterdir())
+        files = sorted(downloads_cache.iterdir(), key=lambda p: p.name)
         lines.append(f"   Files: {len(files)}")
         for f in files:
             lines.append(f"      - {f.name}")

@@ -1,6 +1,7 @@
-"""Normalization and field mapping for Jira <JIRA_PROJECT_KEY> issues."""
+"""Normalization and field mapping for Jira issues."""
 
 import logging
+import re
 import typing
 from dataclasses import asdict, dataclass
 from datetime import datetime
@@ -32,7 +33,7 @@ class NormalizedIssue:
     resolved_at: datetime | None
     labels: list[str]
     components: list[str]
-    # Custom fields for <JIRA_PROJECT_KEY>
+    # Custom fields, as configured for the Jira project
     story_points: float | None
     epic_link: str | None
     epic_name: str | None
@@ -105,13 +106,13 @@ class JiraNormalizer:
             return None
         seen_ids.add(issue_id)
 
-        fields = issue.get("fields", {})
+        fields = issue.get("fields") or {}
 
-        # Extract standard fields
-        project = fields.get("project", {})
-        issue_type = fields.get("issuetype", {})
-        status = fields.get("status", {})
-        priority = fields.get("priority", {})
+        # Extract standard fields (guard explicit JSON null values)
+        project = fields.get("project") or {}
+        issue_type = fields.get("issuetype") or {}
+        status = fields.get("status") or {}
+        priority = fields.get("priority") or {}
         assignee = fields.get("assignee") or {}
         reporter = fields.get("reporter") or {}
 
@@ -122,8 +123,12 @@ class JiraNormalizer:
         resolved_at = self._parse_datetime(resolution_date) if resolution_date else None
 
         # Extract labels and components
-        labels = fields.get("labels", [])
-        components = [c.get("name", "") for c in fields.get("components", []) if c.get("name")]
+        labels = [str(lbl) for lbl in (fields.get("labels") or []) if lbl is not None]
+        components = [
+            str(c.get("name", ""))
+            for c in (fields.get("components") or [])
+            if isinstance(c, dict) and c.get("name")
+        ]
 
         # Extract custom fields
         story_points = self._extract_custom_field_float(fields, "story_points")
@@ -131,9 +136,10 @@ class JiraNormalizer:
         epic_name = self._extract_custom_field_str(fields, "epic_name")
 
         # Build searchable text
+        summary_text = str(fields.get("summary") or "")
         description = self._extract_description(fields.get("description"))
         searchable_text = self._build_searchable_text(
-            summary=fields.get("summary", ""),
+            summary=summary_text,
             description=description,
             labels=labels,
             components=components,
@@ -144,7 +150,7 @@ class JiraNormalizer:
             issue_id=issue_id,
             project_key=project.get("key", ""),
             issue_type=issue_type.get("name", ""),
-            summary=fields.get("summary", "").strip(),
+            summary=summary_text.strip(),
             description=description,
             status=status.get("name", ""),
             priority=priority.get("name") if priority else None,
@@ -164,22 +170,26 @@ class JiraNormalizer:
         )
 
     def _parse_datetime(self: typing.Any, value: str | None) -> typing.Any:
-        """Parse ISO datetime string."""
+        """Parse ISO datetime string (including Jira ±HHMM offsets and fractional seconds on Python 3.10+)."""
         if not value:
             return None
         try:
-            # Handle Jira's format: "2024-01-15T10:30:00.000+0000"
-            value = value.replace(".000", "").replace("+0000", "+00:00")
-            if "+" not in value and "Z" not in value:
-                value = value + "+00:00"
-            value = value.replace("Z", "+00:00")
-            return datetime.fromisoformat(value)
+            text = str(value).strip()
+            if text.endswith("Z"):
+                text = text[:-1] + "+00:00"
+            # Normalize ±HHMM timezone offsets to ±HH:MM (required by Python 3.10 fromisoformat).
+            text = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", text)
+            # Clamp fractional seconds to 6 digits for Python 3.10 compatibility.
+            text = re.sub(r"\.(\d{6})\d+", r".\1", text)
+            if not re.search(r"(?:[+-]\d{2}:\d{2})$", text):
+                text = text + "+00:00"
+            return datetime.fromisoformat(text)
         except (ValueError, TypeError) as e:
             logger.warning(f"Failed to parse datetime: {value}, error: {e}")
             return None
 
     def _extract_description(self: typing.Any, description: Any) -> typing.Any:
-        """Extract plain text from Jira'sAtlassian Document Format."""
+        """Extract plain text from Jira's Atlassian Document Format."""
         if not description:
             return None
 
@@ -192,18 +202,22 @@ class JiraNormalizer:
 
         return None
 
-    def _extract_text_from_adf(self: typing.Any, node: dict[str, Any]) -> typing.Any:
-        """Recursively extract text from Atlassian Document Format."""
-        texts: list[typing.Any] = []
+    def _extract_text_from_adf(self: typing.Any, node: dict[str, Any], _depth: int = 0) -> typing.Any:
+        """Recursively extract text from Atlassian Document Format (bounded depth)."""
+        if _depth > 64:
+            return ""
+        texts: list[str] = []
 
-        if "text" in node:
-            texts.append(node["text"])
+        if "text" in node and node["text"] is not None:
+            texts.append(str(node["text"]))
 
         content = node.get("content", [])
         if isinstance(content, list):
             for child in content:
                 if isinstance(child, dict):
-                    texts.append(self._extract_text_from_adf(child))
+                    part = self._extract_text_from_adf(child, _depth + 1)
+                    if part:
+                        texts.append(part)
 
         return " ".join(filter(None, texts))
 

@@ -12,6 +12,7 @@ from docx import Document
 from copiloter import PbipProject, build_project_summary
 from pbip_documenter import cli
 from pbip_documenter.downloads.service import DownloadService
+from pbip_documenter.tests.helpers import managed_docx
 
 
 def make_pbir(tmp_path: Path, *, corrupt_visual: bool = False, corrupt_page: bool = False) -> Path:
@@ -115,16 +116,16 @@ def test_failed_document_save_keeps_previous_good_output(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project = make_pbir(tmp_path)
-    output = tmp_path / "existing.docx"
-    output.write_bytes(b"PREVIOUS VALID DOCUMENT")
+    output = managed_docx(tmp_path / "existing.docx")
+    previous_bytes = output.read_bytes()
+
     class FailedDoc:
         def save(self, path: str) -> None:
             Path(path).write_bytes(b"INCOMPLETE")
             raise OSError("simulated write failure")
     monkeypatch.setattr(cli, "build_doc", lambda *_args, **_kwargs: FailedDoc())
-    with pytest.raises(OSError, match="simulated write failure"):
-        cli.main([str(project), "--output", str(output)])
-    assert output.read_bytes() == b"PREVIOUS VALID DOCUMENT"
+    assert cli.main([str(project), "--output", str(output)]) == 5
+    assert output.read_bytes() == previous_bytes
     assert not list(tmp_path.glob(".pbipdoc-*.docx"))
 
 

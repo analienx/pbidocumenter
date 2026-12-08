@@ -22,7 +22,7 @@ def _get_jira_base_url() -> typing.Any:
     if settings_path.exists():
         try:
             settings = json.loads(settings_path.read_text(encoding="utf-8"))
-            if settings.get("JIRA_BASE_URL"):
+            if isinstance(settings, dict) and settings.get("JIRA_BASE_URL"):
                 return settings["JIRA_BASE_URL"]
         except (OSError, json.JSONDecodeError):
             pass
@@ -102,9 +102,10 @@ def build_augmentation_bundle(summary: dict[str, Any], cache_root: Path = Path("
         ],
     }
 
-    warning = _build_warning(matches)
-    requirement = _generate_section("requirement", report_context, matches)
-    design = _generate_section("design", report_context, matches)
+    ai_settings = _load_ai_settings_safe()
+    warning = _build_warning(matches, ai_settings)
+    requirement = _generate_section("requirement", report_context, matches, ai_settings)
+    design = _generate_section("design", report_context, matches, ai_settings)
 
     return AugmentationBundle(
         report_context=report_context,
@@ -115,6 +116,14 @@ def build_augmentation_bundle(summary: dict[str, Any], cache_root: Path = Path("
     )
 
 
+def _load_ai_settings_safe() -> AISettings:
+    try:
+        loaded: AISettings = AISettings.load()
+        return loaded
+    except (OSError, ValueError, TypeError):
+        return AISettings()
+
+
 def _load_curated_dataframe(cache_root: Path, source: str, filename: str) -> typing.Any:
     path = CachePaths(cache_root).get_curated_path(source, filename)
     if not path.exists():
@@ -122,22 +131,28 @@ def _load_curated_dataframe(cache_root: Path, source: str, filename: str) -> typ
     return pd.read_parquet(path)
 
 
-def _build_warning(matches: list[MatchResult]) -> typing.Any:
+def _build_warning(matches: list[MatchResult], ai_settings: AISettings | None = None) -> typing.Any:
     if not matches:
         return "No Jira match found in local cache. Requirement and design text use PBIP-only fallback content."
     top = matches[0]
-    if top.confidence == "low":
+    threshold = ai_settings.confidence_threshold_warn if ai_settings is not None else "medium"
+    if _confidence_rank(top.confidence) < _confidence_rank(threshold):
         return (
-            f"Top Jira match {top.jira_issue_key or 'unknown'} has low confidence. "
+            f"Top Jira match {top.jira_issue_key or 'unknown'} has {top.confidence} confidence. "
             "Review requirement and design text before publication."
         )
     return None
 
 
-def _generate_section(kind: str, report_context: dict[str, Any], matches: list[MatchResult]) -> typing.Any:
-    ai_settings = AISettings.load()
-    if _should_use_ai(ai_settings, matches):
-        ai_result = _try_generate_with_ai(kind, report_context, matches, ai_settings)
+def _generate_section(
+    kind: str,
+    report_context: dict[str, Any],
+    matches: list[MatchResult],
+    ai_settings: AISettings | None = None,
+) -> typing.Any:
+    resolved_settings = ai_settings if ai_settings is not None else _load_ai_settings_safe()
+    if _should_use_ai(resolved_settings, matches):
+        ai_result = _try_generate_with_ai(kind, report_context, matches, resolved_settings)
         if ai_result:
             return ai_result
     return _generate_fallback(kind, report_context, matches)

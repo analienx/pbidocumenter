@@ -4,6 +4,7 @@ import math
 import typing
 
 from pbip_documenter.analysis.connectors import _scan_all_sources
+from pbip_documenter.analysis.registries import table_role
 from pbip_documenter.config import _LINEAGE_MAX_ROWS, C
 from pbip_documenter.docx_render.diagrams import (
     _diagram_legend,
@@ -159,8 +160,8 @@ def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> typing.Any:
         src_label_map[display] = {n.replace("tbl:", "").replace("expr:", "") for n in s["table_names"]}
     src_labels = list(src_label_map.keys())
     staging = [e["name"] for e in sm.get("expressions", []) if e.get("result_type") == "Table"]
-    facts = [t for t in tables if (t.get("name") or "").lower().startswith(("fact_", "fct_"))]
-    dims = [t for t in tables if (t.get("name") or "").lower().startswith(("dim_", "dimension_"))]
+    facts = [t for t in tables if table_role(t.get("name") or "") == "Fact"]
+    dims = [t for t in tables if table_role(t.get("name") or "") == "Dimension"]
     others = [t for t in tables if t not in facts and t not in dims]
     all_t = [(t, C.PACIFIC) for t in facts] + [(t, C.EVERGREEN) for t in dims] + [(t, C.TEAL) for t in others]
     tbl_pg_map: dict[typing.Any, typing.Any] = {}

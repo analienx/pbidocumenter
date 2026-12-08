@@ -7,10 +7,11 @@ from dataclasses import dataclass
 from pathlib import Path
 
 
-def _load_dotenv(dotenv_path: Path = Path(".env")) -> typing.Any:
-    """Load simple KEY=VALUE pairs from a local .env file if present."""
+def _load_dotenv(dotenv_path: Path = Path(".env")) -> dict[str, str]:
+    """Read simple KEY=VALUE pairs from a local .env file without mutating os.environ."""
+    values: dict[str, str] = {}
     if not dotenv_path.exists():
-        return
+        return values
 
     for line in dotenv_path.read_text(encoding="utf-8").splitlines():
         line = line.strip()
@@ -21,19 +22,20 @@ def _load_dotenv(dotenv_path: Path = Path(".env")) -> typing.Any:
         key = key.strip()
         value = value.strip().strip('"').strip("'")
 
-        if key and key not in os.environ:
-            os.environ[key] = value
+        if key:
+            values[key] = value
+    return values
 
 
-def _load_settings_json(settings_path: Path = Path("inventory.settings.json")) -> typing.Any:
-    """Load JSON settings into environment if present."""
+def _load_settings_json(settings_path: Path = Path("inventory.settings.json")) -> dict[str, str]:
+    """Read JSON settings without mutating os.environ."""
     if not settings_path.exists():
-        return
+        return {}
 
-    settings = json.loads(settings_path.read_text(encoding="utf-8"))
-    for key, value in settings.items():
-        if key not in os.environ and value is not None:
-            os.environ[key] = str(value)
+    raw = json.loads(settings_path.read_text(encoding="utf-8"))
+    if not isinstance(raw, dict):
+        return {}
+    return {str(key): str(value) for key, value in raw.items() if value is not None}
 
 
 @dataclass
@@ -47,7 +49,7 @@ class InventoryConfig:
     jira_base_url: str
     jira_user: str
     jira_secret_name: str
-    jira_project_key: str = "<JIRA_PROJECT_KEY>"
+    jira_project_key: str = ""
     jira_page_size: int = 100
     jira_fields: str = "summary,status,created,updated,assignee,reporter,labels,components,issuetype"
     jira_expand: str = "renderedFields"
@@ -57,24 +59,26 @@ class InventoryConfig:
 
     @classmethod
     def from_env(cls: typing.Any) -> typing.Any:
-        """Create config from settings file and environment variables."""
-        _load_settings_json()
-        _load_dotenv()
+        """Create config from settings file, .env, and environment variables (env wins)."""
+        merged: dict[str, str] = {}
+        merged.update(_load_dotenv())
+        merged.update(_load_settings_json())
+        merged.update(os.environ)
         return cls(
-            key_vault_url=os.environ["KEY_VAULT_URL"],
-            pbi_tenant_id=os.environ["PBI_TENANT_ID"],
-            pbi_client_id=os.environ["PBI_CLIENT_ID"],
-            pbi_secret_name=os.environ["PBI_SECRET_NAME"],
-            jira_base_url=os.environ["JIRA_BASE_URL"],
-            jira_user=os.environ["JIRA_USER"],
-            jira_secret_name=os.environ["JIRA_SECRET_NAME"],
-            jira_project_key=os.environ.get("JIRA_PROJECT_KEY", "<JIRA_PROJECT_KEY>"),
-            jira_page_size=int(os.environ.get("JIRA_PAGE_SIZE", "100")),
-            jira_fields=os.environ.get(
+            key_vault_url=merged["KEY_VAULT_URL"],
+            pbi_tenant_id=merged["PBI_TENANT_ID"],
+            pbi_client_id=merged["PBI_CLIENT_ID"],
+            pbi_secret_name=merged["PBI_SECRET_NAME"],
+            jira_base_url=merged["JIRA_BASE_URL"],
+            jira_user=merged["JIRA_USER"],
+            jira_secret_name=merged["JIRA_SECRET_NAME"],
+            jira_project_key=merged.get("JIRA_PROJECT_KEY", ""),
+            jira_page_size=int(merged.get("JIRA_PAGE_SIZE", "100")),
+            jira_fields=merged.get(
                 "JIRA_FIELDS", "summary,status,created,updated,assignee,reporter,labels,components,issuetype"
             ),
-            jira_expand=os.environ.get("JIRA_EXPAND", "renderedFields"),
-            freshness_threshold_hours=int(os.environ.get("FRESHNESS_THRESHOLD_HOURS", "24")),
-            cache_root=Path(os.environ.get("CACHE_ROOT", "cache")),
-            log_level=os.environ.get("LOG_LEVEL", "INFO"),
+            jira_expand=merged.get("JIRA_EXPAND", "renderedFields"),
+            freshness_threshold_hours=int(merged.get("FRESHNESS_THRESHOLD_HOURS", "24")),
+            cache_root=Path(merged.get("CACHE_ROOT", "cache")),
+            log_level=merged.get("LOG_LEVEL", "INFO"),
         )

@@ -56,14 +56,19 @@ def bookmark_navigation_targets(doc: Any) -> None:
     """Anchor the actual Heading 1 paragraphs to the linked contents entries."""
     targets = {title: anchor for title, _, anchor in NAVIGATION}
     found: set[str] = set()
+    taken = [int(m.get(qn("w:id")) or 0) for m in doc.element.body.iter(qn("w:bookmarkStart"))
+             if (m.get(qn("w:id")) or "").isdigit()]
+    next_id = max([*taken, 15000]) + 1
     for p in doc.paragraphs:
         anchor = targets.get(" ".join(p.text.split()))
         if anchor is None or p.style.name != "Heading 1":
             continue
         if anchor in found:
-            raise ValueError(f"Duplicate contents heading: {p.text}")
+            # A section the owner added can repeat a contents title; the contents entry points at the first.
+            continue
         found.add(anchor)
-        marker_id = str(15000 + len(found))
+        marker_id = str(next_id)
+        next_id += 1
 
         start = OxmlElement("w:bookmarkStart")
         start.set(qn("w:id"), marker_id)

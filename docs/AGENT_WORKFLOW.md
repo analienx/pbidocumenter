@@ -48,6 +48,8 @@ pbip-documenter generate "path/to/YourProject" --mode full --strict --manifest -
   --output "output/YourProject-design-specification.docx"
 ```
 
+For a later release, run the same command with a new output path or `--output-dir`: owner-authored Word content is carried forward and `continuity.review_items` in the JSON lists what the owner should re-check. `SOURCE_UNCHANGED` means nothing needed regenerating; `PREDECESSOR_AMBIGUOUS` needs a human or agent to choose with `--previous`. Never overwrite a document that was edited in Word: the CLI refuses with `OUTPUT_EDITED`. See [Living documentation](CLI.md#living-documentation-version-continuity).
+
 This installs from the current GitHub source. The sample screenshots and [permanent downloadable documents](samples/README.md) are pinned to an earlier, recorded source commit; use that commit when exact output reproducibility matters.
 
 ## Recommended agent acceptance

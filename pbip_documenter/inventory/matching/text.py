@@ -152,20 +152,14 @@ COMMON_JIRA_WORDS: set[typing.Any] = {
 
 # Domain-specific rare keywords that should get high weight
 RARE_DOMAIN_KEYWORDS: set[typing.Any] = {
-    "womens",
-    "derm",
-    "atr",
-    "je",
-    "ess",
     "snowflake",
+    "databricks",
+    "fabric",
+    "synapse",
     "jira",
-    "pi",
-    "midas",
-    "megalinq",
-    "omny",
-    "iqvia",
-    "scemt",
-    "connective",
+    "sharepoint",
+    "salesforce",
+    "sap",
 }
 
 
@@ -407,11 +401,12 @@ def _generate_variants(text: str) -> typing.Any:
         if len(word) <= 2:
             continue
 
-        # Add singular/plural variants
-        if word.endswith("s") and len(word) > 3:
-            variants.append(word[:-1])  # Remove 's'
-        elif word.endswith("es") and len(word) > 4:
+        # Add singular/plural variants (check 'es' before 's' so it isn't shadowed)
+        if word.endswith("es") and len(word) > 4:
             variants.append(word[:-2])  # Remove 'es'
+            variants.append(word[:-1])  # Also remove 's'
+        elif word.endswith("s") and len(word) > 3:
+            variants.append(word[:-1])  # Remove 's'
         else:
             variants.append(word + "s")  # Add 's'
 
@@ -451,12 +446,12 @@ def calculate_name_similarity(query_name: str, candidate_name: str) -> typing.An
     if not query_name or not candidate_name:
         return 0.0
 
-    q_norm = normalize_text(query_name)
-    c_norm = normalize_text(candidate_name)
+    # Strip report suffixes and Jira prefixes BEFORE normalize_text removes punctuation.
+    q_clean = normalize_text(strip_jira_prefixes(strip_report_suffixes(str(query_name))))
+    c_clean = normalize_text(strip_jira_prefixes(strip_report_suffixes(str(candidate_name))))
 
-    # Strip prefixes/suffixes for comparison
-    q_clean = strip_jira_prefixes(strip_report_suffixes(q_norm))
-    c_clean = strip_jira_prefixes(strip_report_suffixes(c_norm))
+    if not q_clean or not c_clean:
+        return 0.0
 
     # Exact match (after cleaning)
     if q_clean == c_clean:
@@ -563,8 +558,10 @@ def sanitize_for_display(text: str, max_length: int = 200) -> typing.Any:
     # Remove excessive whitespace
     text = re.sub(r"\s+", " ", text)
 
-    # Truncate if too long
+    # Truncate if too long (guard small max_length < 3 against negative slice)
+    if max_length <= 0:
+        return ""
     if len(text) > max_length:
-        text = text[: max_length - 3] + "..."
+        text = text[:max_length] if max_length <= 3 else text[: max_length - 3] + "..."
 
     return text.strip()

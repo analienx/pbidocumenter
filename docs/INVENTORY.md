@@ -20,7 +20,7 @@ $env:PBI_TENANT_ID = "<tenant-id>"
 $env:PBI_CLIENT_ID = "<client-id>"
 $env:PBI_SECRET_NAME = "<powerbi-secret-name>"
 $env:JIRA_BASE_URL = "https://<your-org>.atlassian.net"
-$env:JIRA_USER = "<EMAIL_ADDRESS_005>"
+$env:JIRA_USER = "you@example.com"
 $env:JIRA_SECRET_NAME = "<jira-secret-name>"
 ```
 
@@ -33,7 +33,7 @@ Example `inventory.settings.json`:
   "PBI_CLIENT_ID": "<client-id>",
   "PBI_SECRET_NAME": "<powerbi-secret-name>",
   "JIRA_BASE_URL": "https://<your-org>.atlassian.net",
-  "JIRA_USER": "<EMAIL_ADDRESS_005>",
+  "JIRA_USER": "you@example.com",
   "JIRA_SECRET_NAME": "<jira-secret-name>",
   "SHAREPOINT_SITE_URL": "https://<your-org>.sharepoint.com/sites/pbi",
   "REPORT_INVENTORY_FILE_ID": "<report-file-id>",
@@ -45,7 +45,7 @@ Optional `inventory.settings.json` values:
 
 ```json
 {
-  "JIRA_PROJECT_KEY": "<JIRA_PROJECT_KEY>",
+  "JIRA_PROJECT_KEY": "ABC",
   "JIRA_PAGE_SIZE": 100,
   "JIRA_FIELDS": "summary,status,created,updated,assignee,reporter,labels,components,issuetype",
   "JIRA_EXPAND": "renderedFields",
@@ -54,7 +54,7 @@ Optional `inventory.settings.json` values:
   "LOG_LEVEL": "INFO",
   "REPORT_INVENTORY_PREFIX": "ReportInventory_Full",
   "REPORT_INVENTORY_SUFFIX": ".json",
-  "JIRA_DETAILS_PREFIX": "JiraDetails_<JIRA_PROJECT_KEY>",
+  "JIRA_DETAILS_PREFIX": "JiraDetails_ABC",
   "DOWNLOADS_TIMEOUT_SECONDS": 180
 }
 ```
@@ -113,7 +113,7 @@ powerbi_reports = pd.DataFrame([
 
 jira_issues = pd.DataFrame([
     {
-        "issue_key": "<JIRA_PROJECT_KEY>-1",
+        "issue_key": "ABC-1",
         "summary": "Sales pipeline automation",
         "searchable_text": "sales pipeline automation weekly forecasting",
     }

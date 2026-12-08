@@ -45,6 +45,15 @@ _AUTO_CONNECTOR_ID = 80000
 _AUTO_DIAGRAM_ID = 90000
 
 
+def reset_diagram_state() -> None:
+    """Reset per-document DrawingML counters and shape registry so repeated builds stay deterministic."""
+    global _AUTO_SHAPE_ID, _AUTO_CONNECTOR_ID, _AUTO_DIAGRAM_ID
+    _AUTO_SHAPE_REGISTRY.clear()
+    _AUTO_SHAPE_ID = 50000
+    _AUTO_CONNECTOR_ID = 80000
+    _AUTO_DIAGRAM_ID = 90000
+
+
 def _next_auto_shape_id() -> typing.Any:
     global _AUTO_SHAPE_ID
     _AUTO_SHAPE_ID += 1
@@ -175,7 +184,7 @@ def _dml_shape(
                     _dsub(rPr, "w", "i")
                 _dsub(rPr, "w", "color", **{_dns("w", "val"): rd.get("color", "FFFFFF")})
                 t = _dsub(r, "w", "t")
-                t.set(_dns("w", "space"), "preserve")
+                t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
                 t.text = html.unescape(rd.get("text", ""))
     bPr = _dsub(sp, "wps", "bodyPr", anchor=anchor, anchorCtr="0", lIns=lIns, rIns=rIns, tIns=tIns, bIns=bIns)
     if autofit:
@@ -206,7 +215,8 @@ def _dml_join_label(x: typing.Any, y: typing.Any, w: typing.Any, h: typing.Any, 
         _dsub(rPr, "w", tag, **{_dns("w", "val"): val})
     _dsub(rPr, "w", "i")
     t = _dsub(r, "w", "t")
-    t.text = _escape_dml(text)
+    t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    t.text = html.unescape(str(text or ""))
     _dsub(sp, "wps", "bodyPr", anchor="ctr", anchorCtr="0", lIns="18000", rIns="18000", tIns="0", bIns="0")
     return sp
 
@@ -236,7 +246,8 @@ def _dml_header_label(
         _dsub(rPr, "w", tag, **{_dns("w", "val"): val})
     _dsub(rPr, "w", "b")
     t = _dsub(r, "w", "t")
-    t.text = _escape_dml(text)
+    t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    t.text = html.unescape(str(text or ""))
     _dsub(sp, "wps", "bodyPr", anchor="ctr", anchorCtr="0", lIns="0", rIns="0", tIns="0", bIns="0")
     return sp
 
