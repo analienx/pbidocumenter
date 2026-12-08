@@ -48,6 +48,9 @@ jobs:
       - run: python -m twine check dist/*
       - run: pyinstaller --noconfirm pbip_documenter.spec
       - run: .\dist\pbip_documenter.exe --version
+      - name: Windows download bundle
+        shell: pwsh
+        run: pwsh -File scripts/windows_bundle.ps1 -Exe dist/pbip_documenter.exe -Version ${{ github.ref_name }}
       - name: Release notes from the changelog
         shell: bash
         run: python -c "import pathlib,re; t=pathlib.Path('CHANGELOG.md').read_text(encoding='utf-8'); pathlib.Path('release-notes.md').write_text('## '+re.split(r'(?m)^## ',t)[1].strip()+chr(10),encoding='utf-8')"
@@ -62,4 +65,5 @@ jobs:
           files: |
             dist/*.whl
             dist/*.tar.gz
+            dist/*-windows.zip
             dist/pbip_documenter.exe
