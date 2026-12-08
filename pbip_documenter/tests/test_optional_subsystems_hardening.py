@@ -74,8 +74,11 @@ def test_download_url_requires_https_and_encodes_file_id(tmp_path: Path) -> None
         bad_cfg.build_download_url("abc")
 
 
-def test_download_service_rejects_non_https_and_cache_traversal(tmp_path: Path) -> None:
+def test_download_service_rejects_non_https_and_cache_traversal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     cfg = _make_download_config(tmp_path)
+    monkeypatch.setattr(DownloadService, "_get_windows_downloads_dir", staticmethod(lambda: tmp_path / "dl"))
     svc = DownloadService(cfg)
 
     with pytest.raises(ValueError, match="HTTPS"):
