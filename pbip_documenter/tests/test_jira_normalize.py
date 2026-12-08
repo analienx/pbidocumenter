@@ -22,9 +22,9 @@ class TestJiraNormalizer:
         """Create a sample Jira issue."""
         return {
             "id": "10001",
-            "key": "<JIRA_PROJECT_KEY>-123",
+            "key": "ABC-123",
             "fields": {
-                "project": {"key": "<JIRA_PROJECT_KEY>"},
+                "project": {"key": "ABC"},
                 "issuetype": {"name": "Story"},
                 "summary": "Test issue summary",
                 "description": {
@@ -34,8 +34,8 @@ class TestJiraNormalizer:
                 },
                 "status": {"name": "In Progress"},
                 "priority": {"name": "High"},
-                "assignee": {"emailAddress": "<EMAIL_ADDRESS_001>", "displayName": "Test User"},
-                "reporter": {"emailAddress": "<EMAIL_ADDRESS_002>", "displayName": "Reporter User"},
+                "assignee": {"emailAddress": "user1@example.com", "displayName": "Test User"},
+                "reporter": {"emailAddress": "user2@example.com", "displayName": "Reporter User"},
                 "created": "2024-01-15T10:30:00.000+0000",
                 "updated": "2024-01-16T14:45:00.000+0000",
                 "labels": ["label1", "label2"],
@@ -49,16 +49,16 @@ class TestJiraNormalizer:
         result = normalizer._normalize_single_issue(sample_issue, seen_ids)
 
         assert result is not None
-        assert result.issue_key == "<JIRA_PROJECT_KEY>-123"
+        assert result.issue_key == "ABC-123"
         assert result.issue_id == "10001"
-        assert result.project_key == "<JIRA_PROJECT_KEY>"
+        assert result.project_key == "ABC"
         assert result.issue_type == "Story"
         assert result.summary == "Test issue summary"
         assert result.status == "In Progress"
         assert result.priority == "High"
-        assert result.assignee_email == "<EMAIL_ADDRESS_001>"
+        assert result.assignee_email == "user1@example.com"
         assert result.assignee_name == "Test User"
-        assert result.reporter_email == "<EMAIL_ADDRESS_002>"
+        assert result.reporter_email == "user2@example.com"
         assert result.reporter_name == "Reporter User"
         assert result.labels == ["label1", "label2"]
         assert result.components == ["Component A"]
@@ -91,7 +91,7 @@ class TestJiraNormalizer:
 
         assert isinstance(df, pd.DataFrame)
         assert len(df) == 1
-        assert df.iloc[0]["issue_key"] == "<JIRA_PROJECT_KEY>-123"
+        assert df.iloc[0]["issue_key"] == "ABC-123"
 
     def test_parse_datetime(self: typing.Any, normalizer: typing.Any) -> typing.Any:
         """Test datetime parsing."""
@@ -164,7 +164,7 @@ class TestJiraNormalizer:
         """Test custom field extraction."""
         fields: dict[typing.Any, typing.Any] = {
             "customfield_10016": 5.0,  # Story points
-            "customfield_10014": "<JIRA_PROJECT_KEY>-100",  # Epic link
+            "customfield_10014": "ABC-100",  # Epic link
             "customfield_10015": "Epic Name",  # Epic name
         }
 
@@ -172,7 +172,7 @@ class TestJiraNormalizer:
         assert story_points == 5.0
 
         epic_link = normalizer._extract_custom_field_str(fields, "epic_link")
-        assert epic_link == "<JIRA_PROJECT_KEY>-100"
+        assert epic_link == "ABC-100"
 
         epic_name = normalizer._extract_custom_field_str(fields, "epic_name")
         assert epic_name == "Epic Name"
@@ -205,14 +205,14 @@ class TestJiraNormalizer:
         """Test normalizing issue without assignee."""
         issue: dict[typing.Any, typing.Any] = {
             "id": "10002",
-            "key": "<JIRA_PROJECT_KEY>-124",
+            "key": "ABC-124",
             "fields": {
-                "project": {"key": "<JIRA_PROJECT_KEY>"},
+                "project": {"key": "ABC"},
                 "issuetype": {"name": "Bug"},
                 "summary": "Bug without assignee",
                 "status": {"name": "Open"},
                 "assignee": None,
-                "reporter": {"emailAddress": "<EMAIL_ADDRESS_003>", "displayName": "Rep"},
+                "reporter": {"emailAddress": "user3@example.com", "displayName": "Rep"},
                 "created": "2024-01-15T10:30:00.000+0000",
                 "updated": "2024-01-15T10:30:00.000+0000",
                 "labels": [],

@@ -48,12 +48,12 @@ class TestMatchingService:
         jira_issues = pd.DataFrame(
             [
                 {
-                    "issue_key": "<JIRA_PROJECT_KEY>-1",
+                    "issue_key": "ABC-1",
                     "summary": "Sales pipeline automation",
                     "searchable_text": "sales pipeline automation weekly forecasting",
                 },
                 {
-                    "issue_key": "<JIRA_PROJECT_KEY>-2",
+                    "issue_key": "ABC-2",
                     "summary": "Finance close tracker",
                     "searchable_text": "finance month end close controls",
                 },
@@ -64,7 +64,7 @@ class TestMatchingService:
         results = service.match_report("Sales Pipeline Report")
 
         assert len(results) == 2
-        assert results[0].jira_issue_key == "<JIRA_PROJECT_KEY>-1"
+        assert results[0].jira_issue_key == "ABC-1"
         assert results[0].score >= results[1].score
         assert results[0].workspace_name == "Commercial Workspace"
         assert any("Workspace: Commercial Workspace" in item for item in results[0].evidence)
@@ -87,7 +87,7 @@ class TestMatchingService:
         jira_issues = pd.DataFrame(
             [
                 {
-                    "issue_key": "<JIRA_PROJECT_KEY>-1",
+                    "issue_key": "ABC-1",
                     "summary": "Sales pipeline automation",
                     "searchable_text": "sales pipeline automation weekly forecasting",
                 }
@@ -98,7 +98,7 @@ class TestMatchingService:
         results = service.match_report("Sales Pipeline Report")
 
         assert len(results) == 1
-        assert results[0].jira_issue_key == "<JIRA_PROJECT_KEY>-1"
+        assert results[0].jira_issue_key == "ABC-1"
 
     def test_match_report_fuzzy_matches_workspace_name(self: typing.Any) -> typing.Any:
         """Test that matching works when query matches workspace name."""

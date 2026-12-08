@@ -73,9 +73,9 @@ class DownloadService:
         Matches:
           ReportInventory_Full.json
           ReportInventory_Full (1).json
-          JiraDetails_<JIRA_PROJECT_KEY>.xlsx
-          JiraDetails_<JIRA_PROJECT_KEY> (2).xlsx
-          JiraDetails_<JIRA_PROJECT_KEY> (if suffix=None and file has no extension)
+          JiraDetails_ABC.xlsx
+          JiraDetails_ABC (2).xlsx
+          JiraDetails_ABC (if suffix=None and file has no extension)
         """
         pfx = re.escape(prefix)
         if suffix:

@@ -269,3 +269,34 @@ def test_a_change_is_still_reported_when_the_previous_fingerprint_rule_is_older(
     _, second = gen(capsys, project, out)
     (item,) = [r for r in only(second)["review_items"] if r["field"] == "scope"]
     assert "tables changed" in item["reason"]
+
+
+def test_content_that_cannot_be_carried_is_counted_in_the_result_and_the_metadata(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The count is produced while the document is built; it must still reach the JSON result and the stamp."""
+    from docx.oxml import parse_xml
+
+    out = tmp_path / "out"
+    _, first = gen(capsys, project, out)
+    v10 = Path(first["outputs"][0])
+    edit(v10, v10, {PURPOSE: ["Owner purpose."]})
+    doc = Document(str(v10))
+    target = locate(regions(doc), PURPOSE)
+    assert target is not None
+    embedded = parse_xml(
+        '<w:p xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+        '<w:r><w:object w:dxaOrig="1440" w:dyaOrig="1440"/></w:r></w:p>'
+    )
+    target.items[-1].addnext(embedded)
+    doc.save(str(v10))
+
+    _, second = gen(capsys, project, out, "--force")
+    report = only(second)
+    assert report["contributions"]["not_carried"] == 1, report["contributions"]
+    v11 = Path(second["outputs"][0])
+    meta, _ = package.read_meta(v11)
+    assert meta is not None and meta["not_carried"] == 1
+    assert "[NOT CARRIED]" in Document(str(v11)).element.body.xpath("string(.)")
+    carried = field(v11, PURPOSE)
+    assert carried.startswith("Owner purpose.") and "[NOT CARRIED] embedded or linked object" in carried

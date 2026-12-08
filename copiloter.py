@@ -248,8 +248,8 @@ COMMON_FIRST_NAMES = frozenset(
 def looks_like_personal_name(name: str) -> typing.Any:
     """Heuristic to detect if a role name looks like a personal name rather than a functional role.
 
-    Returns True if the name appears to be a person's name (e.g., '<PERSON_NAME_003>', '<PERSON_NAME_004>')
-    rather than a functional role name (e.g., 'Manager', 'Admin', 'MSL').
+    Returns True if the name appears to be a person's name (e.g., 'Jane Doe', 'J. Smith')
+    rather than a functional role name (e.g., 'Manager', 'Admin', 'Readers').
 
     Detection criteria:
     - Contains two or more capitalized words (firstname lastname pattern)
@@ -621,7 +621,7 @@ class TmdlParser:
 
         Handles role definitions from TMDL files in /definition/roles/ directory.
         Supports:
-        - Both quoted names ('<PERSON_NAME_002>') and unquoted names (MSL)
+        - Both quoted names ('Regional Managers') and unquoted names (Readers)
         - Single-line and multi-line DAX expressions
         - Table permissions with VAR/RETURN patterns
         """

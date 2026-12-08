@@ -1,4 +1,4 @@
-"""Normalization and field mapping for Jira <JIRA_PROJECT_KEY> issues."""
+"""Normalization and field mapping for Jira issues."""
 
 import logging
 import re
@@ -33,7 +33,7 @@ class NormalizedIssue:
     resolved_at: datetime | None
     labels: list[str]
     components: list[str]
-    # Custom fields for <JIRA_PROJECT_KEY>
+    # Custom fields, as configured for the Jira project
     story_points: float | None
     epic_link: str | None
     epic_name: str | None

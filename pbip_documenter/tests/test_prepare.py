@@ -31,7 +31,7 @@ class TestPrepareInventory:
             pbi_client_id="client",
             pbi_secret_name="pbi-secret",
             jira_base_url="https://jira.example.com",
-            jira_user="<EMAIL_ADDRESS_004>",
+            jira_user="user4@example.com",
             jira_secret_name="jira-secret",
             cache_root=tmp_path,
         )
@@ -99,7 +99,7 @@ class TestPrepareAll:
             pbi_client_id="client",
             pbi_secret_name="pbi-secret",
             jira_base_url="https://jira.example.com",
-            jira_user="<EMAIL_ADDRESS_004>",
+            jira_user="user4@example.com",
             jira_secret_name="jira-secret",
             cache_root=tmp_path,
         )
@@ -135,7 +135,7 @@ class TestPrepareAll:
             pbi_client_id="client",
             pbi_secret_name="pbi-secret",
             jira_base_url="https://jira.example.com",
-            jira_user="<EMAIL_ADDRESS_004>",
+            jira_user="user4@example.com",
             jira_secret_name="jira-secret",
             cache_root=tmp_path,
         )
@@ -160,7 +160,7 @@ class TestPrepareAll:
             pbi_client_id="client",
             pbi_secret_name="pbi-secret",
             jira_base_url="https://jira.example.com",
-            jira_user="<EMAIL_ADDRESS_004>",
+            jira_user="user4@example.com",
             jira_secret_name="jira-secret",
             cache_root=tmp_path,
         )
@@ -185,7 +185,7 @@ class TestPrepareAll:
             pbi_client_id="client",
             pbi_secret_name="pbi-secret",
             jira_base_url="https://jira.example.com",
-            jira_user="<EMAIL_ADDRESS_004>",
+            jira_user="user4@example.com",
             jira_secret_name="jira-secret",
             cache_root=tmp_path,
         )
@@ -244,7 +244,7 @@ class TestPrepareStatus:
             pbi_client_id="client",
             pbi_secret_name="pbi-secret",
             jira_base_url="https://jira.example.com",
-            jira_user="<EMAIL_ADDRESS_004>",
+            jira_user="user4@example.com",
             jira_secret_name="jira-secret",
             cache_root=tmp_path,
         )
@@ -275,7 +275,7 @@ class TestPrepareStatus:
             pbi_client_id="client",
             pbi_secret_name="pbi-secret",
             jira_base_url="https://jira.example.com",
-            jira_user="<EMAIL_ADDRESS_004>",
+            jira_user="user4@example.com",
             jira_secret_name="jira-secret",
             cache_root=tmp_path,
         )
