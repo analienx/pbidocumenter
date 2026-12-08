@@ -124,8 +124,7 @@ def test_failed_document_save_keeps_previous_good_output(
             Path(path).write_bytes(b"INCOMPLETE")
             raise OSError("simulated write failure")
     monkeypatch.setattr(cli, "build_doc", lambda *_args, **_kwargs: FailedDoc())
-    with pytest.raises(OSError, match="simulated write failure"):
-        cli.main([str(project), "--output", str(output)])
+    assert cli.main([str(project), "--output", str(output)]) == 5
     assert output.read_bytes() == previous_bytes
     assert not list(tmp_path.glob(".pbipdoc-*.docx"))
 

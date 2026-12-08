@@ -371,17 +371,21 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                      + con.paint(f"  ({plan.previous.path.name})", "dim"))
         con.line(f"    Building the {args.mode} document...")
 
-        outcome = generate_project_document(
-            proj,
-            summary,
-            plan,
-            mode=args.mode,
-            logo_path=logo_path,
-            template_path=template_path,
-            no_overwrite=args.no_overwrite,
-            expect_source_sha256=args.expect_source_sha256,
-            expect_previous_sha256=args.expect_previous_sha256,
-        )
+        try:
+            outcome = generate_project_document(
+                proj,
+                summary,
+                plan,
+                mode=args.mode,
+                logo_path=logo_path,
+                template_path=template_path,
+                no_overwrite=args.no_overwrite,
+                expect_source_sha256=args.expect_source_sha256,
+                expect_previous_sha256=args.expect_previous_sha256,
+            )
+        except Exception as error:  # a double-clicked build must explain itself, not show a traceback
+            con.error(f"ERROR [GENERATION_FAILED]: Could not build {op.name}: {type(error).__name__}: {error}")
+            return 5
         if outcome.exit_code != 0:
             con.error(f"ERROR [{outcome.error_code}]: {outcome.error_message}")
             return outcome.exit_code

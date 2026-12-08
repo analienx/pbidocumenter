@@ -248,3 +248,27 @@ def test_generate_parses_and_plans_once_without_invoking_legacy_cli(
     assert result["status"] == "ok"
     assert parse_calls == 1
     assert plan_calls == 1
+
+
+def test_a_crash_while_rendering_still_answers_in_json_and_leaves_no_debris(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Both CLIs share one generation engine; a render crash must not escape it as a traceback."""
+    from pbip_documenter import cli
+
+    out = tmp_path / "out"
+    code, first = call_json(capsys, ["generate", str(FIXTURE), "--output-dir", str(out), "--json"])
+    assert code == 0
+    document = Path(first["outputs"][0])
+    before = document.read_bytes()
+
+    def explode(*args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("render failed")
+
+    monkeypatch.setattr(cli, "build_doc", explode)
+    code, second = call_json(capsys, ["generate", str(FIXTURE), "--output-dir", str(out), "--force", "--json"])
+    assert code != 0 and second["status"] == "error"
+    assert [d["code"] for d in second["diagnostics"]] == ["UNEXPECTED_ERROR"]
+    assert second["outputs"] == []
+    assert document.read_bytes() == before, "the previous document must survive a failed run"
+    assert not list(out.rglob(".pbipdoc-*")), "no temporary file may be left behind"

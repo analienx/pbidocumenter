@@ -98,3 +98,20 @@ def test_generated_scope_does_not_invent_business_exclusions(tmp_path: Path) -> 
     assert required <= targets
     if linked:
         assert required <= linked
+
+
+def test_a_render_crash_is_reported_not_traced(tmp_path: Path, capsys: typing.Any,
+                                               monkeypatch: typing.Any) -> None:
+    """The double-clicked build prints one coded line; a traceback would look like a broken tool."""
+    from pbip_documenter import cli
+
+    def explode(*args: object, **kwargs: object) -> object:
+        raise RuntimeError("render failed")
+
+    monkeypatch.setattr(cli, "build_doc", explode)
+    code = cli.main([str(EXAMPLE_DIR), "--output", str(tmp_path / "doc.docx")])
+    out = capsys.readouterr()
+    assert code == 5
+    assert "ERROR [GENERATION_FAILED]" in out.out + out.err
+    assert "Traceback" not in out.out + out.err
+    assert not list(tmp_path.glob("*.docx"))
