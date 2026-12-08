@@ -200,6 +200,23 @@ def _candidates(search_dir: Path, identity: str, logical_id: str | None, report_
     return found
 
 
+# ..._full_v1.2, ..._default, and the copies Windows and OneDrive make: "... (2)", "... - Copy".
+_NAMED_MODE = re.compile(r"_(default|full)(?:_v\d+\.\d+)?(?:\s*\(\d+\)|\s*-\s*Copy)?$", re.IGNORECASE)
+
+
+def _mode_of(candidate: Previous) -> str | None:
+    """Which document this is, concise or full.
+
+    Documents written before continuity existed carry no metadata, and those are exactly the ones a first
+    upgrade run meets, so the generated file name is read when the metadata cannot say.
+    """
+    recorded = (candidate.meta or {}).get("mode")
+    if recorded:
+        return str(recorded)
+    named = _NAMED_MODE.search(candidate.path.stem)
+    return named.group(1).lower() if named else None
+
+
 def choose_head(candidates: list[Previous], mode: str | None = None) -> Previous | None:
     """Highest version wins; identical copies collapse; this mode's copy, else an edited copy; else ambiguous."""
     if not candidates:
@@ -211,7 +228,7 @@ def choose_head(candidates: list[Previous], mode: str | None = None) -> Previous
         # A concise and a full document of the same version are different documents, not rival copies:
         # the run already knows which one it is writing, so it continues that one even when both were
         # edited. Only when the mode cannot tell them apart does an edited copy win.
-        same_mode = [c for c in unique if (c.meta or {}).get("mode") == mode] if mode else []
+        same_mode = [c for c in unique if _mode_of(c) == mode] if mode else []
         pool = same_mode or unique
         edited = [c for c in pool if c.edited]
         unique = edited or pool

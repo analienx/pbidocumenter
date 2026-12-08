@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/analienx/pbidocumenter/releases/latest"><strong>New in 6.1.0</strong></a> ·
+  <a href="https://github.com/analienx/pbidocumenter/releases/latest"><strong>New in 6.1.1</strong></a> ·
   living documentation that keeps every owner-maintained field across regenerations ·
   your own header logo and Word template ·
   redesigned terminal output ·
@@ -108,7 +108,7 @@ A folder is treated as **one project** when it holds its own `.pbip` (or is itse
 
 **Next release?** Run the same command again. Owner-maintained Word content (owners, purpose, scope, refresh schedule, support details) is carried into the next document version, technical sections are regenerated from the PBIP, and anything that may need the owner's attention is marked with a `[REVIEW: ...]` line. The previous document is never modified, and an edited document is never overwritten. See [Living documentation](docs/CLI.md#living-documentation-version-continuity).
 
-**No Python on the machine?** Download [`pbip-documenter-6.1.0-windows.zip`](https://github.com/analienx/pbidocumenter/releases/latest) from the latest release (a zip, because browsers and mail gateways block a bare `.exe`). Right-click the zip, Properties, tick **Unblock**, extract it, put your PBIP project folder into `Reports` and double-click `pbip_documenter.exe`. The build is not code-signed, so Windows will say the publisher is unknown.
+**No Python on the machine?** Download [`pbip-documenter-6.1.1-windows.zip`](https://github.com/analienx/pbidocumenter/releases/latest) from the latest release (a zip, because browsers and mail gateways block a bare `.exe`). Right-click the zip, Properties, tick **Unblock**, extract it, put your PBIP project folder into `Reports` and double-click `pbip_documenter.exe`. The build is not code-signed, so Windows will say the publisher is unknown.
 
 **Your own branding?** Save a `logo.png` in your working folder (or pass `--logo mark.png`) and it goes into the page header of every page; `--template` takes your own Word template. Without either, documents use the built-in template and mark that ship inside the package.
 

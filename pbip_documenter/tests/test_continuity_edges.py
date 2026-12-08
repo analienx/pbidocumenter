@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -344,4 +345,56 @@ def test_the_historical_command_lists_what_needs_review(
     assert "To review (" in printed
     assert "Business scope" in printed and "tables changed since version 1.0" in printed
     assert "[REVIEW:" in printed, "the owner is told what to do with the flagged lines"
+
+
+def strip_continuity(path: Path) -> Path:
+    """Make a document look like one written before continuity existed."""
+    with zipfile.ZipFile(path) as archive:
+        entries = {item.filename: archive.read(item) for item in archive.infolist()}
+    for name in [n for n in entries if n.startswith("customXml/item") and b"pbip-documenter" in entries[n]]:
+        entries[name] = b'<?xml version="1.0"?><other xmlns="urn:other"/>'
+    with zipfile.ZipFile(path, "w") as archive:
+        for name, data in entries.items():
+            archive.writestr(name, data)
+    return path
+
+
+def test_documents_from_before_continuity_are_told_apart_by_their_names(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The first upgrade run meets exactly these: a concise and a full document, neither carrying metadata."""
+    out = tmp_path / "out"
+    _, concise = gen(capsys, project, out)
+    _, full = gen(capsys, project, out, "--mode", "full", "--fresh")
+    first, second = Path(concise["outputs"][0]), Path(full["outputs"][0])
+    edit(first, first, {PURPOSE: ["Concise purpose."]})
+    edit(second, second, {PURPOSE: ["Full purpose."]})
+    strip_continuity(first)
+    strip_continuity(second)
+
+    _, run = gen(capsys, project, out, "--mode", "full")
+    report = only(run)
+    assert report["previous_document"] == str(second), report["previous_document"]
+    assert report["legacy_import"] is True
+    assert field(Path(run["outputs"][0]), PURPOSE).startswith("Full purpose.")
+
+
+def test_a_copy_of_the_full_document_is_still_recognised_as_the_full_one(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """OneDrive and Windows leave "(2)" and "- Copy" beside the original; the mode is still in the name."""
+    out = tmp_path / "out"
+    _, concise = gen(capsys, project, out)
+    _, full = gen(capsys, project, out, "--mode", "full", "--fresh")
+    first = Path(concise["outputs"][0])
+    copy = Path(full["outputs"][0]).rename(Path(full["outputs"][0]).with_stem(
+        Path(full["outputs"][0]).stem + " (2)"))
+    edit(first, first, {PURPOSE: ["Concise purpose."]})
+    edit(copy, copy, {PURPOSE: ["Full purpose."]})
+    strip_continuity(first)
+    strip_continuity(copy)
+
+    _, run = gen(capsys, project, out, "--mode", "full")
+    assert only(run)["previous_document"] == str(copy)
+    assert field(Path(run["outputs"][0]), PURPOSE).startswith("Full purpose.")
 

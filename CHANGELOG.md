@@ -1,5 +1,9 @@
 # Changelog
 
+## 6.1.1 — 2026-12-08
+
+- **Documents written before continuity existed are told apart by their names.** 6.1.0 continued the document matching the mode being generated, but it read the mode from the embedded continuity data, which is exactly what an older document does not have. A first upgrade run therefore still stopped every project with `PREDECESSOR_AMBIGUOUS` when a concise and a full document shared a version. The generated file name is now read when the metadata cannot say (`..._full_v1.2`, `..._default`, and the `(2)` and `- Copy` names Windows and OneDrive leave behind), so a batch upgrades in one command and keeps what the owner wrote. Genuinely indistinguishable documents are still refused, and `--previous` and `--fresh` still override.
+
 ## 6.1.0 — 2026-12-08
 
 - **Every project in the folder is documented.** A folder was treated as a single project as soon as it held any PBIP marker, so a loose `.Report` folder sitting beside ten project folders made the whole folder look like one project: one document was written for the container and the ten projects inside it were never seen. A folder is now one project only when it carries its own `.pbip` or is itself a `.Report`; otherwise the folders inside it are searched up to three levels deep, so `Reports/2026/Sales EMEA/Sales EMEA.pbip` is found. Both commands share one rule, folders that are not projects are reported as skipped, and the help text and documentation describe the expected layout.
