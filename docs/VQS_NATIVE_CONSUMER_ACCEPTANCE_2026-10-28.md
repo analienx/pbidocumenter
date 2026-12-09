@@ -19,8 +19,10 @@ Install **both packages in one Python 3.11+ environment**. Pin the reviewed VQS 
 
 ```powershell
 python -m pip install "git+https://github.com/analienx/visual-quality-system.git@4f51f89f255a6a1798c4baaba3d7b916beb74b94"
-python -m pip install pbip-documenter
+python -m pip install "git+https://github.com/analienx/pbidocumenter.git@main"
 ```
+
+<sub>This record originally installed `pbip-documenter` by name. The project is not published on PyPI, so install it by URL.</sub>
 
 Create `C:\private\desktop-authorized.json` **outside** the PBIP and its semantic model:
 

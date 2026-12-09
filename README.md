@@ -120,7 +120,7 @@ A folder is treated as **one project** when it holds its own `.pbip` (or is itse
 
 **Trying the sample?** Clone this repository and substitute `examples/contoso-retail` for the project path. The sample PBIP is in the Git checkout, **not installed by pipx**. [Full CLI reference](docs/CLI.md).
 
-> **Distribution:** install from GitHub as shown above, or take the built wheel, source archive and Windows zip from the [latest release](https://github.com/analienx/pbidocumenter/releases/latest). **This project is not published on PyPI**, so `pip install pbip-documenter` by name is not us. Every release artifact is listed with its SHA-256 on the release page. The [permanent samples](docs/samples/README.md) were generated from a specifically recorded commit, and output may evolve on `main`.
+> **Distribution:** install from GitHub as shown above, or take the built wheel, source archive and Windows zip from the [latest release](https://github.com/analienx/pbidocumenter/releases/latest). **This project is not published on PyPI**, so a package installed under that name is not this project. Every release artifact is listed with its SHA-256 on the release page. The [permanent samples](docs/samples/README.md) were generated from a specifically recorded commit, and output may evolve on `main`.
 
 **Source facts, not invented requirements:** ownership, scope, classification, refresh SLAs and tenant-level access are marked for confirmation whenever the PBIP files cannot establish them.
 
@@ -153,13 +153,13 @@ Core generation is **local and read-only**. GitHub CI separately exercises the *
 
 **How do I document a Power BI report in Word?** Save the report as a PBIP project, then run `pbip-documenter "<project folder>" --mode full`. You get a Word design specification with the semantic model, relationships, DAX measures, Power Query lineage and page-by-page report wireframes, all as editable Word objects you can rework before handover.
 
-**Can it document a `.pbix` file?** Not directly: it reads the open PBIP / PBIR / TMDL format, not the packed binary. In Power BI Desktop, enable the Power BI Project (`.pbip`) save option and use *Save as* to produce a project folder, then point the tool at that folder.
+**Can it document a `.pbix` file?** Not directly: it reads the open PBIP / PBIR / TMDL format, not the packed binary. In Power BI Desktop use *File → Save as → Power BI project (`.pbip`)* to produce a project folder, then point the tool at that folder; older Desktop versions need that save option switched on in preview features first.
 
 **Does it need Power BI Desktop, a Fabric capacity or a tenant connection?** No. Core generation reads the local files only, with no sign-in. The optional [inventory enrichment](docs/INVENTORY.md) can add Power BI Service and Jira context if you want it.
 
-**Can an AI agent generate and verify the documentation?** Yes — that is the main way it is used. The CLI returns versioned JSON with diagnostics, source hashes and output hashes, so an agent can plan, generate and then verify the document against the source. See the [AI-agent runbook](docs/AGENT_WORKFLOW.md).
+**Can an AI agent generate and verify the documentation?** Yes, the CLI is designed for it. It returns versioned JSON with diagnostics, source hashes and output hashes, so an agent can plan, generate and then verify the document against the source. See the [AI-agent runbook](docs/AGENT_WORKFLOW.md).
 
-**What is VQS, and do I need it?** [Visual Quality System](https://github.com/analienx/visual-quality-system) is a separate open-source project that checks and repairs **Power BI report visuals and layout quality**. PBIP Documenter documents a report; VQS improves it. Neither requires the other — [how to combine them](docs/VQS_OPTIONAL.md).
+**What is VQS, and do I need it?** [Visual Quality System](https://github.com/analienx/visual-quality-system) is a separate public project that checks and repairs **Power BI report visuals and layout quality**. PBIP Documenter documents a report; VQS improves it. Neither requires the other — [how to combine them](docs/VQS_OPTIONAL.md).
 
 **What happens to the text I wrote in last month's document?** It is carried into the next version. Owners, purpose, scope, refresh schedule and support details move across, a changed source adds a `[REVIEW: ...]` line beside the field, and your previous file is never touched. See [Living documentation](docs/CLI.md#living-documentation-version-continuity).
 
