@@ -2,7 +2,7 @@
 
 **PBIPDocumenter generates Word specifications; [Visual Quality System](https://github.com/analienx/visual-quality-system) checks and repairs Power BI reports.** You can use both without merging their parsers or making Word mandatory for Power BI quality.
 
-Install VQS **into the same Python environment** as PBIPDocumenter. VQS requires **Python 3.11 or newer** (PBIPDocumenter alone supports Python 3.10). If your existing `pipx` installation uses Python 3.10, first reinstall PBIPDocumenter with a newer interpreter (for example, `pipx install --python python3.12 pbip-documenter`). For the `pipx` installation shown above:
+Install VQS **into the same Python environment** as PBIPDocumenter. VQS requires **Python 3.11 or newer** (PBIPDocumenter alone supports Python 3.10). If your existing `pipx` installation uses Python 3.10, first reinstall PBIPDocumenter with a newer interpreter (for example, `pipx install --python python3.12 "git+https://github.com/analienx/pbidocumenter.git@main"`; this project is not published on PyPI, so install it by URL, never by bare name). For the `pipx` installation shown above:
 
 ```powershell
 pipx inject pbip-documenter "git+https://github.com/analienx/visual-quality-system.git@v0.1.0"
@@ -26,6 +26,6 @@ pbip-quality "C:\\PBIP\\Contoso Retail.pbip" --mode review --scope desktop `
 
 The Desktop consumer enables **local** Modeling readiness, verifies the sealed event chain and native page PNG hashes against the exact report/PID/source, and reports `desktop_capture_verified`, `desktop_modeling_ready`, and `desktop_capture.page_count`. These prove **engineering capture only**, not perceptual acceptance. Without a configured external reviewer provider, visual acceptance correctly returns **BLOCKED** (exit `2`). An independently authorized reviewer can be supplied with `--reviewer package.module:reviewer` using VQS's typed ReviewPort contract; **that provider alone is not G6 or a distinct-human certification**.
 
-[Read the Windows native verification and tested upgrade/rollback matrix](docs/VQS_NATIVE_CONSUMER_ACCEPTANCE_2026-10-28.md), the VQS [agent quickstart](https://github.com/analienx/visual-quality-system/blob/main/docs/AI_AGENT_QUICKSTART.md), and the [component architecture](https://github.com/analienx/visual-quality-system/blob/main/docs/AGENT_AUTOFIX_ARCHITECTURE.md).
+[Read the Windows native verification and tested upgrade/rollback matrix](VQS_NATIVE_CONSUMER_ACCEPTANCE_2026-10-28.md), the VQS [agent quickstart](https://github.com/analienx/visual-quality-system/blob/main/docs/AI_AGENT_QUICKSTART.md), and the [component architecture](https://github.com/analienx/visual-quality-system/blob/main/docs/AGENT_AUTOFIX_ARCHITECTURE.md).
 
 Both commands are separate: `pbip-documenter` still generates DOCX **without** installing or invoking VQS, while `pbip-quality` delegates quality decisions to VQS. Keep evidence roots outside your source tree and off public GitHub.

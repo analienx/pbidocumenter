@@ -44,7 +44,7 @@ The diagram reflects concrete code paths in the current repository; it does not 
 | Word presentation | [`docx_render/`](../pbip_documenter/docx_render/) | Native Word styles, tables, navigation, pagination hints and wireframes |
 | Acceptance | [`ci.yml`](../.github/workflows/ci.yml) | Validates installed CLI, generation and source-to-DOCX consistency |
 
-## Native Word diagrams ? not static images
+## Native Word diagrams — not static images
 
 **A core differentiator:** the diagrams are **constructed programmatically from actual PBIP metadata** and written as **grouped Word DrawingML objects**. [\`diagrams.py\`](../pbip_documenter/docx_render/diagrams.py) builds \`wpg:wgp\` groups containing \`wps:wsp\` shapes, text boxes and connector definitions. This differs fundamentally from generating a screenshot/PNG and inserting it into a Word page.
 

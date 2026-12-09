@@ -44,6 +44,16 @@ def dimensions(path: Path) -> tuple[int, int]:
     )
 
 
+def slugs(page: Path) -> set[str]:
+    """The heading anchors GitHub generates: lowercase, punctuation dropped, spaces hyphenated."""
+    found = set()
+    for line in page.read_text(encoding="utf-8").splitlines():
+        if line.startswith("#"):
+            title = line.lstrip("#").strip().lower()
+            found.add(re.sub(r"\s", "-", re.sub(r"[^\w\s-]", "", title)))
+    return found
+
+
 def verify() -> None:
     meta = json.loads(PROVENANCE.read_text(encoding="utf-8"))
     assert meta["fixture"] == "examples/contoso-retail"
@@ -94,6 +104,14 @@ def verify() -> None:
         for link in links:
             if link.startswith(("docs/images/", "images/")):
                 assert (file.parent / link).is_file(), f"Broken screenshot: {file.name} -> {link}"
+        for target in re.findall(r"\]\(([^)\s]+)\)", text):  # the landing page is also the product tour
+            path, _, anchor = target.partition("#")
+            if target.startswith(("http", "mailto")) or (path and not path.endswith(".md")):
+                continue
+            page = (file.parent / path) if path else file
+            assert page.is_file(), f"Broken link: {file.name} -> {target}"
+            if anchor:
+                assert anchor in slugs(page), f"Broken anchor: {file.name} -> {target}"
 
     print(
         f"OK: 9 authentic page images/crops, 2 banners, 3 permanent samples, "

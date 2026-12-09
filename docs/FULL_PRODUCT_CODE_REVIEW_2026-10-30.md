@@ -78,9 +78,9 @@ These fixes are deliberately narrow. They do not alter semantic-model relationsh
 
 ## Tracked follow-ups
 
-- [#31 ? P1 tagged-release acceptance gates](https://github.com/analienx/pbidocumenter/issues/31)
-- [#32 ? P1 strict TMDL/source-fidelity diagnostics](https://github.com/analienx/pbidocumenter/issues/32)
-- [#33 ? P2 Word/integration/optional-feature acceptance](https://github.com/analienx/pbidocumenter/issues/33)
+- [#31 — P1 tagged-release acceptance gates](https://github.com/analienx/pbidocumenter/issues/31)
+- [#32 — P1 strict TMDL/source-fidelity diagnostics](https://github.com/analienx/pbidocumenter/issues/32)
+- [#33 — P2 Word/integration/optional-feature acceptance](https://github.com/analienx/pbidocumenter/issues/33)
 
 ## Decision and next priorities
 

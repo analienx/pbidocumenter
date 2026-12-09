@@ -2,7 +2,13 @@
   <img src="docs/images/hero-product.png" alt="PBIP Documenter — semantic-model relationships and report-page wireframes taken from real generated Word documents" width="100%">
 </p>
 
-<p align="center"><strong>Generate complete Power BI specifications with editable native Word diagrams ? not flattened pictures.</strong></p>
+<h1 align="center">PBIP Documenter</h1>
+
+<p align="center"><strong>Generate complete Power BI specifications with editable native Word diagrams — not flattened pictures.</strong></p>
+
+<p align="center">
+  An open-source <strong>Power BI documentation generator</strong> for <strong>PBIP, PBIR and TMDL</strong> projects: the semantic model, DAX measures, Power Query lineage and report visuals become an editable <strong>Microsoft Word</strong> design specification, run from the command line or by an <strong>AI coding agent</strong>.
+</p>
 <p align="center">
   <a href="https://github.com/analienx/pbidocumenter/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/analienx/pbidocumenter/actions/workflows/ci.yml/badge.svg"></a>
   <a href="LICENSE"><img alt="Apache-2.0 license" src="https://img.shields.io/badge/license-Apache--2.0-304C70"></a>
@@ -15,10 +21,10 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/analienx/pbidocumenter/releases/latest"><strong>New in 6.1.1</strong></a> ·
-  living documentation that keeps every owner-maintained field across regenerations ·
-  your own header logo and Word template ·
-  redesigned terminal output ·
+  <a href="https://github.com/analienx/pbidocumenter/releases/latest"><strong>Latest release: 6.1.1</strong></a> ·
+  6.x brings living documentation that keeps every owner-maintained field across regenerations,
+  your own header logo and Word template, a whole folder of projects in one command,
+  and redesigned terminal output ·
   <a href="CHANGELOG.md">full changelog</a>
 </p>
 
@@ -33,16 +39,16 @@ Point PBIP Documenter at a local **PBIP / PBIR / TMDL project**. It reads the se
 | Capability | What you get |
 | :-- | :-- |
 | **Native editable Word diagrams** | **DrawingML shapes, connectors and text**, not flattened PNGs: model relationships, source lineage and report-page wireframes. |
-| **Data lineage and model architecture** | Source ? staging queries ? loaded tables ? report usage, plus relationships, columns, roles and partitions. |
+| **Data lineage and model architecture** | Source → staging queries → loaded tables → report usage, plus relationships, columns, roles and partitions. |
 | **DAX and Power Query documentation** | Measure inventories, DAX expressions, M transformations, hierarchies and calculation groups where present; expanded source code in full mode. |
 | **Report reverse-engineering** | PBIR-derived page wireframes, visual types/positions, field bindings, filters, bookmarks and navigation actions. |
 | **Technical quality insights** | Categorized technical observations, warnings and review opportunities for maintenance and handover. |
 | **Living documentation** | Regenerate after every model or report change: owner-maintained fields (owners, purpose, scope, refresh, support) are carried into the new version, a changed source is flagged with a `[REVIEW: ...]` line, and the previous document is never modified. |
 | **Agent-ready Word handover** | Concise/full DOCX with native headings, tables, linked contents and clearly labeled owner-confirmation fields; source-read-only CLI. |
 
-**Dynamic means generated from the PBIP source at runtime.** In the resulting Word document, diagrams are editable native shapes and connectors, not screenshot images. The DOCX is a snapshot, **not a live-synced connection** to future PBIP changes. [How DrawingML works](docs/ARCHITECTURE.md#native-word-diagrams--not-static-images).
+**Dynamic means generated from the PBIP source at runtime.** In the resulting Word document, diagrams are editable native shapes and connectors, not screenshot images. Each document is a snapshot of the source as it was, **not a live-synced connection** to Power BI; when the model or report changes you run the command again, and the next version carries your own content forward. [How DrawingML works](docs/ARCHITECTURE.md#native-word-diagrams--not-static-images).
 
-[See the real Microsoft Word before/after relationship-layout comparison](docs/SCHEMA_LAYOUT_QUALITY.md) ? four simulated model sizes plus Contoso, with scored fallback and page-image evidence.
+[See the real Microsoft Word before/after relationship-layout comparison](docs/SCHEMA_LAYOUT_QUALITY.md) — four simulated model sizes plus Contoso, with scored fallback and page-image evidence.
 
 ## Document confidently: preview, generate, verify
 
@@ -61,7 +67,7 @@ For multiple reports, choose `--output-dir ./Generated` to create separate folde
 
 **No hidden magic:** the default parser is a lightweight Python TMDL parser, not full Microsoft TMDL grammar certification. The resulting diagrams are native editable Word shapes and connectors, not screenshots.
 
-[CLI reference](docs/CLI.md) ? [JSON contract](schemas/cli-result-v1.schema.json) ? [AI-agent runbook](docs/AGENT_WORKFLOW.md)
+[CLI reference](docs/CLI.md) · [JSON contract](schemas/cli-result-v1.schema.json) · [AI-agent runbook](docs/AGENT_WORKFLOW.md)
 
 ## Explore an actual generated document
 
@@ -77,9 +83,9 @@ Open the complete example before installing anything. All three files were gener
 | [![Cropped detail from generated Word model-relationship page](docs/images/showcase/detail-lineage.jpg)](docs/images/showcase/model-lineage.jpg) | [![Cropped detail from generated Word report-page wireframe](docs/images/showcase/detail-wireframe.jpg)](docs/images/showcase/report-wireframe.jpg) |
 | *Native Word shapes and relationship connectors* | *Native Word shapes and PBIR-derived layout* |
 
-**These images are only GitHub previews.** The [actual DOCX](docs/samples/Contoso-Retail-full.docx) has native Word DrawingML diagrams. Its generated Contoso example contains **10 grouped diagrams, 266 native shape elements, 78 connector endpoint pairs and zero embedded image files**. The installed-package CI now verifies these structures.
+**These images are only GitHub previews.** The [actual DOCX](docs/samples/Contoso-Retail-full.docx) has native Word DrawingML diagrams. Its generated Contoso example contains **10 grouped diagrams, 266 native shape elements, 78 connector endpoint pairs and zero embedded image files**. The installed-package CI verifies these structures on every change.
 
-<sub>Source-based acceptance for this example: **12 tables · 55 measures · 19 relationships · 5 pages · 54 visuals**. Crops above come directly from the original generated document pages. [Source and screenshot evidence](docs/EXAMPLES.md#what-was-independently-checked) · [File checksums](docs/samples/README.md).</sub>
+<sub>Source-based acceptance for this example: **12 tables · 55 measures · 19 relationships · 5 pages · 54 visuals**. Crops above come directly from the original generated document pages. [Source and screenshot evidence](docs/EXAMPLES.md#verified-against-the-original-pbip) · [File checksums](docs/samples/README.md).</sub>
 
 ## Try it in two commands
 
@@ -114,13 +120,13 @@ A folder is treated as **one project** when it holds its own `.pbip` (or is itse
 
 **Trying the sample?** Clone this repository and substitute `examples/contoso-retail` for the project path. The sample PBIP is in the Git checkout, **not installed by pipx**. [Full CLI reference](docs/CLI.md).
 
-> **Distribution:** Install directly from GitHub as shown above. A PyPI package for this project has not been verified, so this README does not claim a published PyPI release. The [permanent samples](docs/samples/README.md) were generated from a specifically recorded commit, and output may evolve on `main`.
+> **Distribution:** install from GitHub as shown above, or take the built wheel, source archive and Windows zip from the [latest release](https://github.com/analienx/pbidocumenter/releases/latest). **This project is not published on PyPI**, so `pip install pbip-documenter` by name is not us. Every release artifact is listed with its SHA-256 on the release page. The [permanent samples](docs/samples/README.md) were generated from a specifically recorded commit, and output may evolve on `main`.
 
 **Source facts, not invented requirements:** ownership, scope, classification, refresh SLAs and tenant-level access are marked for confirmation whenever the PBIP files cannot establish them.
 
 ## Built for developers and AI agents
 
-Any agent with approved terminal access can run the same CLI, inspect the resulting DOCX, compare its inventories to the source and hand it to a human reviewer. No agent-specific account or VQS integration is required.
+**Made for agentic development.** Any AI coding agent with approved terminal access can run the same CLI, inspect the resulting DOCX, compare its inventories to the source and hand it to a human reviewer: the JSON result is versioned and schema-checked, the source is only ever read, and nothing needs an agent-specific account or service connection. Give it a prompt like this:
 
 ```text
 Generate a full PBIP Documenter specification for this project.
@@ -143,6 +149,20 @@ flowchart LR
 
 Core generation is **local and read-only**. GitHub CI separately exercises the **installed wheel**, compares source inventories and renders documents to PDF for page-level evidence. The PDF renderer is LibreOffice, so it does **not** certify exact Microsoft Word pagination. [Architecture, trust boundaries and acceptance](docs/ARCHITECTURE.md).
 
+## Frequently asked questions
+
+**How do I document a Power BI report in Word?** Save the report as a PBIP project, then run `pbip-documenter "<project folder>" --mode full`. You get a Word design specification with the semantic model, relationships, DAX measures, Power Query lineage and page-by-page report wireframes, all as editable Word objects you can rework before handover.
+
+**Can it document a `.pbix` file?** Not directly: it reads the open PBIP / PBIR / TMDL format, not the packed binary. In Power BI Desktop, enable the Power BI Project (`.pbip`) save option and use *Save as* to produce a project folder, then point the tool at that folder.
+
+**Does it need Power BI Desktop, a Fabric capacity or a tenant connection?** No. Core generation reads the local files only, with no sign-in. The optional [inventory enrichment](docs/INVENTORY.md) can add Power BI Service and Jira context if you want it.
+
+**Can an AI agent generate and verify the documentation?** Yes — that is the main way it is used. The CLI returns versioned JSON with diagnostics, source hashes and output hashes, so an agent can plan, generate and then verify the document against the source. See the [AI-agent runbook](docs/AGENT_WORKFLOW.md).
+
+**What is VQS, and do I need it?** [Visual Quality System](https://github.com/analienx/visual-quality-system) is a separate open-source project that checks and repairs **Power BI report visuals and layout quality**. PBIP Documenter documents a report; VQS improves it. Neither requires the other — [how to combine them](docs/VQS_OPTIONAL.md).
+
+**What happens to the text I wrote in last month's document?** It is carried into the next version. Owners, purpose, scope, refresh schedule and support details move across, a changed source adds a `[REVIEW: ...]` line beside the field, and your previous file is never touched. See [Living documentation](docs/CLI.md#living-documentation-version-continuity).
+
 ### Go further
 
 | Using the tool | Understanding or contributing |
@@ -152,6 +172,6 @@ Core generation is **local and read-only**. GitHub CI separately exercises the *
 | [CLI reference](docs/CLI.md) | [Changelog](CHANGELOG.md) |
 | [Optional inventory enrichment](docs/INVENTORY.md) | [Security](SECURITY.md) and [support](SUPPORT.md) |
 
-**Privacy first:** don't commit customer PBIP projects, credentials, caches or generated client documents. Use the fictional public sample for demonstrations. [VQS](docs/VQS_OPTIONAL.md) is an optional, separate Power BI *visual-quality* workflow—not a prerequisite or Word-quality gate.
+**Privacy first:** don't commit customer PBIP projects, credentials, caches or generated client documents. Use the fictional public sample for demonstrations. [Visual Quality System (VQS)](docs/VQS_OPTIONAL.md), which checks and repairs Power BI report visuals, is an optional companion workflow — not a prerequisite, and not a gate on Word output.
 
 <sub>Apache-2.0 · [License](LICENSE) · [Issues](https://github.com/analienx/pbidocumenter/issues) · [Pull requests](https://github.com/analienx/pbidocumenter/pulls)</sub>

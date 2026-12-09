@@ -2,7 +2,7 @@
 
 [← Overview](../README.md) · [Download sample files](samples/README.md) · [How it works](ARCHITECTURE.md)
 
-**One fictional Power BI project. Two editable Word specifications. Diagrams generated as native Word drawing objects ? not pictures.** All examples on this page come from the Contoso Retail PBIP bundled in the repository—not hand-built demonstration pages.
+**One fictional Power BI project. Two editable Word specifications. Diagrams generated as native Word drawing objects — not pictures.** All examples on this page come from the Contoso Retail PBIP bundled in the repository—not hand-built demonstration pages.
 
 | Open the result | Get the editable Word document |
 | :-- | :-- |
