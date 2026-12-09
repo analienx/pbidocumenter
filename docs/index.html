@@ -54,11 +54,6 @@
         },
         {
           "@type": "Question",
-          "name": "What is VQS (Visual Quality System) and do I need it?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Visual Quality System is a separate project that checks and repairs Power BI report visuals and layout quality. PBIP Documenter documents a report; VQS improves it. Neither requires the other." }
-        },
-        {
-          "@type": "Question",
           "name": "What happens to the text I wrote in last month's document?",
           "acceptedAnswer": { "@type": "Answer", "text": "It is carried into the next version. Owners, purpose, scope, refresh schedule and support details move across, a changed source adds a review marker beside the field, and the previous file is never modified." }
         }
@@ -106,6 +101,7 @@ specification: semantic model and relationships, DAX measures, Power Query linea
 drawn as <strong>native Word shapes and connectors</strong> rather than screenshots.</p>
 
 <nav>
+  <a href="#why">Why this one</a>
   <a href="#start">Get started</a>
   <a href="#output">Real output</a>
   <a href="#agents">Agentic development</a>
@@ -117,6 +113,48 @@ drawn as <strong>native Word shapes and connectors</strong> rather than screensh
   <img src="images/hero-product.png" alt="Pages from generated Word specifications showing Power BI semantic-model relationships and report-page wireframes" width="1440" height="720">
   <figcaption>Pages taken from documents the tool generated from a real PBIP project.</figcaption>
 </figure>
+
+<h2 id="why">Why this one</h2>
+<p>Most documentation generators hand you something you cannot really use: a wall of markdown, an HTML site nobody
+opens, or a Word file full of flattened screenshots. The hard parts of documenting a Power BI model are not the
+extraction — they are <strong>whether the result is editable</strong>, <strong>whether it survives the second
+run</strong>, and <strong>whether you can trust what it says</strong>. Those are the three this project is built
+around, and each one is checkable before you install anything.</p>
+
+<h3>The diagrams are real Word objects, not pictures</h3>
+<p>Relationships, lineage and report wireframes are generated as DrawingML shapes, connectors and text. A reviewer
+can move a table box, re-route a connector or correct a label in Word, and the document is still a document. In the
+committed Contoso example: <strong>10 grouped diagrams, 266 native shape elements, 78 connector endpoint pairs and
+zero embedded image files</strong> — asserted by CI on every change, against the installed package rather than the
+source tree.</p>
+
+<h3>The second run doesn't destroy your work</h3>
+<p>This is what usually kills generated documentation: someone writes the owner, the purpose, the refresh promise
+and the support path into the file, then the next regeneration wipes it and nobody regenerates again. Here, every
+owner-maintained field is carried into the new version, a field whose underlying source changed is flagged with a
+<code>[REVIEW: ...]</code> line instead of being overwritten, headings you renamed are still found, the previous
+document is never modified, and a document you edited is never silently replaced. It is verified end to end in
+real Microsoft Word — 21 owner-written areas, including links, bullets, tables and Unicode text, carried intact
+across three consecutive versions.</p>
+
+<h3>Everything it claims, you can check</h3>
+<p>The full 27-page specification, the concise one and the rendered PDF are committed to the repository with their
+SHA-256 hashes, generated from a recorded commit of a public sample — so the proof does not expire with a CI
+artifact. The screenshots are tied by hash to the fixture they came from. CI installs the wheel and compares the
+document back to the source inventories. Release artifacts are published only after the acceptance run for that
+exact commit has passed, each listed with its hash.</p>
+
+<h3>An agent can drive it, and so can a double-click</h3>
+<p>The command line returns versioned JSON against a published schema: diagnostics with remediation hints, stable
+exit codes, source and output hashes, plans you can preview with <code>--dry-run</code> before anything is written.
+The same tool ships as a Windows zip that a Power BI author can unzip and double-click, with no Python.</p>
+
+<h3>It runs on your machine and tells you what it cannot do</h3>
+<p>Core generation reads local files only: no tenant, no sign-in, no upload, no service in the middle, Apache-2.0.
+And the limits are printed rather than hidden — the TMDL parser is a pragmatic one and every result says
+<code>full_tmdl_grammar_verified: false</code>, PDFs are rendered by LibreOffice so they do not certify Word's exact
+pagination, and <code>.pbix</code> is not read. Judge this project on those five points, and judge the alternatives the same
+way.</p>
 
 <h2 id="start">Generate a specification in two commands</h2>
 <pre><code>pipx install "git+https://github.com/analienx/pbidocumenter.git@main"
@@ -197,12 +235,6 @@ Return the exact document path and any limitations.</code></pre>
   <dt>Can an AI agent generate and verify the documentation?</dt>
   <dd>Yes, the CLI is designed for it. It returns versioned JSON with diagnostics, source hashes and output hashes,
       so an agent can plan, generate and then verify the document against the source.</dd>
-
-  <dt>What is VQS (Visual Quality System) and do I need it?</dt>
-  <dd><a href="https://github.com/analienx/visual-quality-system">Visual Quality System</a> is a separate public
-      project that checks and repairs <strong>Power BI report visuals and layout quality</strong>. PBIP Documenter
-      documents a report; VQS improves it. Neither requires the other —
-      <a href="https://github.com/analienx/pbidocumenter/blob/main/docs/VQS_OPTIONAL.md">how to combine them</a>.</dd>
 
   <dt>What happens to the text I wrote in last month's document?</dt>
   <dd>It is carried into the next version. Owners, purpose, scope, refresh schedule and support details move across,
