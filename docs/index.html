@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PBIP Documenter — Power BI documentation generator for Word</title>
+<meta name="description" content="Power BI documentation generator: turn a PBIP, PBIR or TMDL project into an editable Microsoft Word design spec with native diagrams, DAX and lineage.">
+<link rel="canonical" href="https://analienx.github.io/pbidocumenter/">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://analienx.github.io/pbidocumenter/">
+<meta property="og:title" content="PBIP Documenter — Power BI documentation generator for Word">
+<meta property="og:description" content="Turn a PBIP, PBIR or TMDL project into an editable Word design specification: semantic model, DAX, Power Query lineage and report wireframes as native Word diagrams.">
+<meta property="og:image" content="https://analienx.github.io/pbidocumenter/images/social-preview.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="data:,">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "PBIP Documenter",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Windows, macOS, Linux",
+      "description": "Power BI documentation generator: reads a local PBIP, PBIR or TMDL project and writes an editable Microsoft Word design specification with native diagrams, DAX measures, Power Query lineage and report-page wireframes.",
+      "url": "https://analienx.github.io/pbidocumenter/",
+      "codeRepository": "https://github.com/analienx/pbidocumenter",
+      "license": "https://www.apache.org/licenses/LICENSE-2.0",
+      "programmingLanguage": "Python",
+      "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {
+          "@type": "Question",
+          "name": "How do I document a Power BI report in Word?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Save the report as a Power BI project (.pbip), then run pbip-documenter on the project folder. You get a Microsoft Word design specification containing the semantic model, relationships, DAX measures, Power Query lineage and page-by-page report wireframes, all as editable Word objects." }
+        },
+        {
+          "@type": "Question",
+          "name": "Can it document a .pbix file?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Not directly. PBIP Documenter reads the open PBIP, PBIR and TMDL format rather than the packed binary. In Power BI Desktop use File, Save as, Power BI project (.pbip) to produce a project folder, then point the tool at that folder." }
+        },
+        {
+          "@type": "Question",
+          "name": "Does it need Power BI Desktop, a Fabric capacity or a tenant connection?",
+          "acceptedAnswer": { "@type": "Answer", "text": "No. Core generation reads the local project files only, with no sign-in. Optional inventory enrichment can add Power BI Service and Jira context if you want it." }
+        },
+        {
+          "@type": "Question",
+          "name": "Can an AI agent generate and verify the documentation?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Yes, the command line interface is designed for agentic development. It returns versioned JSON with diagnostics, source hashes and output hashes, so an agent can plan generation, run it and then verify the resulting document against the source while the source stays read-only." }
+        },
+        {
+          "@type": "Question",
+          "name": "What is VQS (Visual Quality System) and do I need it?",
+          "acceptedAnswer": { "@type": "Answer", "text": "Visual Quality System is a separate project that checks and repairs Power BI report visuals and layout quality. PBIP Documenter documents a report; VQS improves it. Neither requires the other." }
+        },
+        {
+          "@type": "Question",
+          "name": "What happens to the text I wrote in last month's document?",
+          "acceptedAnswer": { "@type": "Answer", "text": "It is carried into the next version. Owners, purpose, scope, refresh schedule and support details move across, a changed source adds a review marker beside the field, and the previous file is never modified." }
+        }
+      ]
+    }
+  ]
+}
+</script>
+<style>
+  :root { --ink: #16202e; --soft: #5b6676; --line: #e3e7ec; --accent: #304c70; --bg: #fff; --code: #f5f7f9; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e7ecf2; --soft: #a3aebc; --line: #2a333f; --accent: #9ec0ea; --bg: #0f141b; --code: #171e27; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; padding: 0 20px 72px; max-width: 860px; background: var(--bg); color: var(--ink);
+         font: 16px/1.65 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  a { color: var(--accent); }
+  h1 { font-size: 2.1rem; margin: 36px 0 8px; letter-spacing: -0.02em; }
+  h2 { font-size: 1.35rem; margin: 44px 0 10px; }
+  h3 { font-size: 1.05rem; margin: 26px 0 4px; }
+  p, li { color: var(--ink); }
+  .lede { font-size: 1.12rem; color: var(--soft); margin: 0 0 18px; }
+  nav { margin: 14px 0 26px; color: var(--soft); }
+  nav a { margin-right: 14px; white-space: nowrap; }
+  img { max-width: 100%; height: auto; border-radius: 6px; }
+  figure { margin: 18px 0; }
+  figcaption { font-size: 0.85rem; color: var(--soft); margin-top: 6px; }
+  pre { background: var(--code); border: 1px solid var(--line); border-radius: 6px; padding: 14px 16px; overflow-x: auto; }
+  code { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 0.9rem; }
+  table { border-collapse: collapse; width: 100%; margin: 14px 0; font-size: 0.95rem; }
+  th, td { border-bottom: 1px solid var(--line); padding: 9px 8px; text-align: left; vertical-align: top; }
+  .pair { display: flex; gap: 16px; flex-wrap: wrap; }
+  .pair figure { flex: 1 1 320px; margin: 8px 0; }
+  .faq dt { font-weight: 600; margin-top: 18px; }
+  .faq dd { margin: 4px 0 0; color: var(--ink); }
+  footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--soft); font-size: 0.9rem; }
+</style>
+</head>
+<body>
+
+<h1>PBIP Documenter</h1>
+<p class="lede">An open-source <strong>Power BI documentation generator</strong>. Point it at a local
+<strong>PBIP, PBIR or TMDL</strong> project and it writes an editable <strong>Microsoft Word</strong> design
+specification: semantic model and relationships, DAX measures, Power Query lineage and report-page wireframes,
+drawn as <strong>native Word shapes and connectors</strong> rather than screenshots.</p>
+
+<nav>
+  <a href="#start">Get started</a>
+  <a href="#output">Real output</a>
+  <a href="#agents">Agentic development</a>
+  <a href="#faq">FAQ</a>
+  <a href="https://github.com/analienx/pbidocumenter">GitHub repository</a>
+</nav>
+
+<figure>
+  <img src="images/hero-product.png" alt="Pages from generated Word specifications showing Power BI semantic-model relationships and report-page wireframes" width="1440" height="720">
+  <figcaption>Pages taken from documents the tool generated from a real PBIP project.</figcaption>
+</figure>
+
+<h2 id="start">Generate a specification in two commands</h2>
+<pre><code>pipx install "git+https://github.com/analienx/pbidocumenter.git@main"
+pbip-documenter "/path/to/YourProject" --mode full --output design-specification.docx</code></pre>
+<p>Open the result in Word and edit it: the diagrams are real Word drawing objects. Keep several projects in a
+<code>Reports</code> folder and run the command with no path to document all of them at once. No Python on the
+machine? Take the Windows zip from the
+<a href="https://github.com/analienx/pbidocumenter/releases/latest">latest release</a>, unblock it, extract, and
+double-click the executable. Requires Python 3.10 or newer; Apache-2.0 licensed; not published on PyPI, so install
+it from the repository URL.</p>
+<p><a href="https://github.com/analienx/pbidocumenter/blob/main/docs/CLI.md">Full CLI reference</a> ·
+<a href="https://github.com/analienx/pbidocumenter/blob/main/README.md">README</a> ·
+<a href="https://github.com/analienx/pbidocumenter/blob/main/docs/ARCHITECTURE.md">Architecture</a></p>
+
+<h2>What ends up in the document</h2>
+<table>
+  <tr><th>Section</th><th>Generated from your source</th></tr>
+  <tr><td><strong>Native editable Word diagrams</strong></td><td>Model relationships, source lineage and report-page wireframes as DrawingML shapes, connectors and text — not flattened images.</td></tr>
+  <tr><td><strong>Data lineage and model architecture</strong></td><td>Source → staging queries → loaded tables → report usage, with relationships, columns, roles and partitions.</td></tr>
+  <tr><td><strong>DAX and Power Query</strong></td><td>Measure inventories, DAX expressions, M transformations, hierarchies and calculation groups; expanded source in full mode.</td></tr>
+  <tr><td><strong>Report reverse-engineering</strong></td><td>PBIR-derived page wireframes, visual types and positions, field bindings, filters, bookmarks and navigation actions.</td></tr>
+  <tr><td><strong>Technical quality insights</strong></td><td>Categorised observations, warnings and review opportunities for maintenance and handover.</td></tr>
+  <tr><td><strong>Living documentation</strong></td><td>Regenerate after every change: owners, purpose, scope, refresh and support details are carried into the new version, a changed source is flagged for review, and the previous document is never modified.</td></tr>
+</table>
+
+<h2 id="output">Look at an actual generated document first</h2>
+<p>These were generated from the fictional <strong>Contoso Retail</strong> PBIP project that ships with the
+repository, and committed so the evidence does not expire:</p>
+<ul>
+  <li><a href="https://github.com/analienx/pbidocumenter/blob/main/docs/samples/Contoso-Retail-full.pdf">View the full 27-page specification (PDF)</a></li>
+  <li><a href="https://github.com/analienx/pbidocumenter/raw/main/docs/samples/Contoso-Retail-full.docx">Download the editable full specification (.docx)</a> ·
+      <a href="https://github.com/analienx/pbidocumenter/raw/main/docs/samples/Contoso-Retail-concise.docx">concise 18-page version</a></li>
+  <li><a href="https://github.com/analienx/pbidocumenter/blob/main/docs/EXAMPLES.md">Browse the full-page screenshot gallery</a></li>
+</ul>
+<div class="pair">
+  <figure>
+    <img src="images/showcase/detail-lineage.jpg" alt="Detail from a generated Word page showing Power BI semantic-model tables and relationship connectors as native Word shapes">
+    <figcaption>Native Word shapes and relationship connectors.</figcaption>
+  </figure>
+  <figure>
+    <img src="images/showcase/detail-wireframe.jpg" alt="Detail from a generated Word page showing a PBIR-derived Power BI report page wireframe">
+    <figcaption>PBIR-derived report-page layout and bindings.</figcaption>
+  </figure>
+</div>
+<p>The images above are only previews. In that Contoso document itself there are <strong>10 grouped diagrams,
+266 native shape elements, 78 connector endpoint pairs and zero embedded image files</strong>, verified on every
+change by CI against the installed package. Source-based acceptance for the example: 12 tables, 55 measures,
+19 relationships, 5 report pages, 54 visuals.</p>
+
+<h2 id="agents">Built for agentic development</h2>
+<p>Any AI coding agent with approved terminal access can drive the same command line interface: the JSON result is
+versioned and schema-checked, the PBIP source is only ever read, and nothing needs an agent-specific account or
+service connection. A prompt as plain as this is enough:</p>
+<pre><code>Generate a full PBIP Documenter specification for this project.
+Keep the source read-only. Verify the DOCX output and source inventories.
+Flag assumptions and missing owner details; do not invent requirements.
+Return the exact document path and any limitations.</code></pre>
+<p><a href="https://github.com/analienx/pbidocumenter/blob/main/docs/AGENT_WORKFLOW.md">The complete AI-agent runbook</a> ·
+<a href="https://github.com/analienx/pbidocumenter/blob/main/schemas/cli-result-v1.schema.json">JSON contract</a></p>
+
+<h2 id="faq">Frequently asked questions</h2>
+<dl class="faq">
+  <dt>How do I document a Power BI report in Word?</dt>
+  <dd>Save the report as a PBIP project, then run <code>pbip-documenter "&lt;project folder&gt;" --mode full</code>.
+      You get a Word design specification with the semantic model, relationships, DAX measures, Power Query lineage
+      and page-by-page report wireframes, all as editable Word objects you can rework before handover.</dd>
+
+  <dt>Can it document a <code>.pbix</code> file?</dt>
+  <dd>Not directly: it reads the open PBIP / PBIR / TMDL format, not the packed binary. In Power BI Desktop use
+      <em>File → Save as → Power BI project (.pbip)</em> to produce a project folder, then point the tool at that
+      folder; older Desktop versions need that save option switched on in preview features first.</dd>
+
+  <dt>Does it need Power BI Desktop, a Fabric capacity or a tenant connection?</dt>
+  <dd>No. Core generation reads the local files only, with no sign-in. The optional
+      <a href="https://github.com/analienx/pbidocumenter/blob/main/docs/INVENTORY.md">inventory enrichment</a> can add
+      Power BI Service and Jira context if you want it.</dd>
+
+  <dt>Can an AI agent generate and verify the documentation?</dt>
+  <dd>Yes, the CLI is designed for it. It returns versioned JSON with diagnostics, source hashes and output hashes,
+      so an agent can plan, generate and then verify the document against the source.</dd>
+
+  <dt>What is VQS (Visual Quality System) and do I need it?</dt>
+  <dd><a href="https://github.com/analienx/visual-quality-system">Visual Quality System</a> is a separate public
+      project that checks and repairs <strong>Power BI report visuals and layout quality</strong>. PBIP Documenter
+      documents a report; VQS improves it. Neither requires the other —
+      <a href="https://github.com/analienx/pbidocumenter/blob/main/docs/VQS_OPTIONAL.md">how to combine them</a>.</dd>
+
+  <dt>What happens to the text I wrote in last month's document?</dt>
+  <dd>It is carried into the next version. Owners, purpose, scope, refresh schedule and support details move across,
+      a changed source adds a <code>[REVIEW: ...]</code> line beside the field, and your previous file is never
+      touched.</dd>
+</dl>
+
+<h2>How it works</h2>
+<p>PBIP / PBIR / TMDL files → source extraction → model and report inventory → native DrawingML diagrams and the
+Word renderer → an editable DOCX. Core generation is local and read-only. CI separately exercises the installed
+wheel, compares source inventories and renders documents to PDF for page-level evidence; that renderer is
+LibreOffice, so it does not certify exact Microsoft Word pagination.</p>
+<p><strong>Privacy first:</strong> don't commit customer PBIP projects, credentials, caches or generated client
+documents. The public Contoso sample exists for demonstrations.</p>
+
+<footer>
+  Apache-2.0 ·
+  <a href="https://github.com/analienx/pbidocumenter">Repository</a> ·
+  <a href="https://github.com/analienx/pbidocumenter/issues">Issues</a> ·
+  <a href="https://github.com/analienx/pbidocumenter/releases/latest">Releases</a> ·
+  <a href="https://github.com/analienx/pbidocumenter/blob/main/CHANGELOG.md">Changelog</a>
+</footer>
+
+</body>
+</html>
