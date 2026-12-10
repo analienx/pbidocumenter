@@ -115,3 +115,27 @@ def test_a_render_crash_is_reported_not_traced(tmp_path: Path, capsys: typing.An
     assert "ERROR [GENERATION_FAILED]" in out.out + out.err
     assert "Traceback" not in out.out + out.err
     assert not list(tmp_path.glob("*.docx"))
+
+
+def test_legacy_cli_refuses_previous_in_batch_and_duplicate_nested_names(
+    tmp_path: Path, capsys: typing.Any, monkeypatch: typing.Any
+) -> None:
+    from pbip_documenter import cli
+    from pbip_documenter.tests.helpers import mini_project
+
+    monkeypatch.chdir(tmp_path)
+    batch = tmp_path / "batch"
+    mini_project(batch, "Alpha")
+    mini_project(batch, "Beta")
+    prev = tmp_path / "prev.docx"
+    prev.write_bytes(b"placeholder")
+    code = cli.main([str(batch), "--previous", str(prev)])
+    assert code == 2
+    assert "MULTIPLE_PROJECTS" in capsys.readouterr().out
+
+    dup = tmp_path / "dup"
+    mini_project(dup / "2025", "Sales")
+    mini_project(dup / "2026", "Sales")
+    code = cli.main([str(dup)])
+    assert code == 2
+    assert "DUPLICATE_OUTPUT" in capsys.readouterr().out

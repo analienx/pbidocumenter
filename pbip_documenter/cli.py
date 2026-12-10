@@ -306,6 +306,20 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         print("Run once per project with --output, or omit --output to generate separate files.")
         return 2
 
+    if args.previous and len(valid_projects) > 1:
+        con.error("ERROR [MULTIPLE_PROJECTS]: --previous requires a single project, but multiple valid "
+                  "projects were found.")
+        return 2
+
+    if not args.output:
+        seen_dirs: set[str] = set()
+        for proj in valid_projects:
+            key = proj.name.casefold() if sys.platform == "win32" else proj.name
+            if key in seen_dirs:
+                con.error(f"ERROR [DUPLICATE_OUTPUT]: Multiple projects resolve to the same output folder: {proj.name}")
+                return 2
+            seen_dirs.add(key)
+
     generated = 0
     extraction_failures = 0
     for proj in valid_projects:

@@ -200,8 +200,8 @@ def _candidates(search_dir: Path, identity: str, logical_id: str | None, report_
     return found
 
 
-# ..._full_v1.2, ..._default, and the copies Windows and OneDrive make: "... (2)", "... - Copy".
-_NAMED_MODE = re.compile(r"_(default|full)(?:_v\d+\.\d+)?(?:\s*\(\d+\)|\s*-\s*Copy)?$", re.IGNORECASE)
+# ..._full_v1.2, ..._default, and the copies Windows and OneDrive make: "... (2)", "... - Copy", "... - Copy (2)".
+_NAMED_MODE = re.compile(r"_(default|full)(?:_v\d+\.\d+)?(?:\s*-\s*Copy|\s*\(\d+\))*$", re.IGNORECASE)
 
 
 def _mode_of(candidate: Previous) -> str | None:

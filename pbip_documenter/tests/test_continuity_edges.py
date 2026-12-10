@@ -398,3 +398,24 @@ def test_a_copy_of_the_full_document_is_still_recognised_as_the_full_one(
     assert only(run)["previous_document"] == str(copy)
     assert field(Path(run["outputs"][0]), PURPOSE).startswith("Full purpose.")
 
+
+def test_windows_double_copy_suffix_still_resolves_mode(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Windows Explorer names a second copy '... - Copy (2).docx'; legacy mode lookup must still match it."""
+    out = tmp_path / "out"
+    _, concise = gen(capsys, project, out)
+    _, full = gen(capsys, project, out, "--mode", "full", "--fresh")
+    first = Path(concise["outputs"][0])
+    copy = Path(full["outputs"][0]).rename(
+        Path(full["outputs"][0]).with_stem(Path(full["outputs"][0]).stem + " - Copy (2)")
+    )
+    edit(first, first, {PURPOSE: ["Concise purpose."]})
+    edit(copy, copy, {PURPOSE: ["Full purpose."]})
+    strip_continuity(first)
+    strip_continuity(copy)
+
+    _, run = gen(capsys, project, out, "--mode", "full")
+    assert only(run)["previous_document"] == str(copy)
+    assert field(Path(run["outputs"][0]), PURPOSE).startswith("Full purpose.")
+

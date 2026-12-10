@@ -32,24 +32,28 @@ def _scan(root: Path, depth: int) -> tuple[list[PbipProject], list[str]]:
     except OSError:
         return [], []
     children = [d for d in children if not _is_component(root, d)]
-    found = [PbipProject(d) for d in children]
-    valid = [p for p in found if p.is_valid]
-    if valid or depth <= 1:
-        return valid, [p.name for p in found if not p.is_valid]
-    deeper: list[PbipProject] = []
+    valid: list[PbipProject] = []
     skipped: list[str] = []
     for child in children:
-        projects, ignored = _scan(child, depth - 1)
-        deeper += projects
-        skipped += ignored
-    return deeper, skipped
+        project = PbipProject(child)
+        if project.is_valid:
+            valid.append(project)
+            continue
+        if depth > 1:
+            nested, nested_skipped = _scan(child, depth - 1)
+            if nested:
+                valid.extend(nested)
+                skipped.extend(nested_skipped)
+                continue
+        skipped.append(child.name)
+    return valid, skipped
 
 
 def find_projects(root: Path) -> tuple[list[PbipProject], list[str]]:
     """The projects under `root`, and the folders that were looked at but are not projects.
 
     A folder that carries its own `.pbip` (or is itself a `.Report`) is the project. Otherwise the
-    folders inside it are searched, and the first level that contains projects wins.
+    folders inside it are searched up to `MAX_DEPTH` levels deep; valid projects are not descended into.
     """
     project = PbipProject(root)
     if _is_self_contained(project):

@@ -84,3 +84,15 @@ def test_the_cli_documents_every_project_in_the_folder(tmp_path: Path, capsys: p
     assert code == 0
     assert [p["project"] for p in payload["projects"]] == ["Alpha", "Beta", "Stray.Report"]
     assert len(payload["outputs"]) == 3
+
+
+def test_mixed_depth_layout_finds_direct_and_grouped_projects(tmp_path: Path) -> None:
+    """A direct project beside a grouping folder must not hide the projects inside the grouping folder."""
+    mini_project(tmp_path, "Alpha")
+    (tmp_path / "Finance").mkdir()
+    mini_project(tmp_path / "Finance", "Quarterly")
+    (tmp_path / "Notes").mkdir()
+    (tmp_path / "Notes" / "readme.txt").write_text("not a project", encoding="utf-8")
+    projects, skipped = find_projects(tmp_path)
+    assert [p.name for p in projects] == ["Alpha", "Quarterly"]
+    assert skipped == ["Notes"]
