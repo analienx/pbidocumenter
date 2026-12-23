@@ -84,7 +84,7 @@ Open the complete example before installing anything. All three files were gener
 | [![Cropped detail from generated Word model-relationship page](docs/images/showcase/detail-lineage.jpg)](docs/images/showcase/model-lineage.jpg) | [![Cropped detail from generated Word report-page wireframe](docs/images/showcase/detail-wireframe.jpg)](docs/images/showcase/report-wireframe.jpg) |
 | *Native Word shapes and relationship connectors* | *Native Word shapes and PBIR-derived layout* |
 
-**These images are only GitHub previews.** The [actual DOCX](docs/samples/Contoso-Retail-full.docx) has native Word DrawingML diagrams. Its generated Contoso example contains **10 grouped diagrams, 266 native shape elements, 78 connector endpoint pairs and zero embedded image files**. The installed-package CI verifies these structures on every change.
+**These images are only GitHub previews.** The [actual DOCX](docs/samples/Contoso-Retail-full.docx) has native Word DrawingML diagrams. Its generated Contoso example contains **10 grouped diagrams, 266 native shape elements, 78 connector endpoint pairs and zero embedded image files**. On every change, CI checks that the installed package still draws native shapes with connected endpoints and embeds no images.
 
 <sub>Source-based acceptance for this example: **12 tables · 55 measures · 19 relationships · 5 pages · 54 visuals**. Crops above come directly from the original generated document pages. [Source and screenshot evidence](docs/EXAMPLES.md#verified-against-the-original-pbip) · [File checksums](docs/samples/README.md).</sub>
 

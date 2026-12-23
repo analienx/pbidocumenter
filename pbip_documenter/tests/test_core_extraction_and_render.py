@@ -9,6 +9,7 @@ from docx import Document
 from docx.oxml.ns import qn
 
 from copiloter import TmdlParser, generate_copilot_input_md
+from pbip_documenter.analysis.lineage import _lineage_links, _references, insert_lineage_diagram
 from pbip_documenter.analysis.observations import generate_observations
 from pbip_documenter.analysis.registries import storage_mode, table_role
 from pbip_documenter.analysis.schema import insert_star_schema
@@ -349,3 +350,59 @@ def test_build_doc_deterministic_ids_nonnegative_decorative_and_rls_expressions(
     # Full-mode RLS filter expression renders actual DAX, not "—".
     full_text = "\n".join(p.text for p in doc1.paragraphs)
     assert '[Region] = "EU"' in full_text
+
+
+def test_query_references_ignore_text_comments_columns_and_local_steps() -> None:
+    queries = {"stgSales", "Sales Plan", "Region", "Costs"}
+    assert _references('let Source = Table.Combine({stgSales, #"Sales Plan"}) in Source', queries) == {
+        "stgSales", "Sales Plan"}
+    assert _references('// stgSales\n/* Costs */ "stgSales" & [Region] & stgSalesOld & Costs.Total', queries) == set()
+    assert _references("let Region = stgSales, Out = Table.Distinct(Region) in Out", queries) == {"stgSales"}
+
+
+def _query(name: str, code: str, kind: str = "Table") -> dict[str, Any]:
+    return {"name": name, "result_type": kind, "expression": code}
+
+
+def _loaded(name: str, code: str) -> dict[str, Any]:
+    return {"name": name, "partitions": [{"m_expression": code}]}
+
+
+LINEAGE_MODEL: dict[str, Any] = {
+    "expressions": [
+        _query("stgOrders", 'let Source = Sql.Database("erp", "db") in Source'),
+        _query("stgUnused", "#table({}, {})"),
+        _query("fnClean", "(t) => Table.Combine({t, stgOrders})", "Function"),
+    ],
+    "tables": [
+        _loaded("Fact Alone", "#table({}, {})"),
+        _loaded("Fact Sales", "let Source = fnClean(#table({}, {})) in Source"),
+        _loaded("Dim Site", 'let Source = Sql.Database("erp", "db") in Source'),
+    ],
+}
+
+
+def test_lineage_links_are_the_ones_the_power_query_code_states() -> None:
+    links = _lineage_links(
+        LINEAGE_MODEL["expressions"], LINEAGE_MODEL["tables"], ["stgOrders", "stgUnused"],
+        {"SQL": {"stgOrders", "Dim Site"}})
+    assert sorted(links) == [("SQL", "Dim Site"), ("SQL", "stgOrders"), ("stgOrders", "Fact Sales")]
+
+
+def test_the_lineage_diagram_draws_no_invented_link_and_points_downstream() -> None:
+    """Every query without a match used to get an arrow to whichever table happened to be beside it."""
+    diagrams.reset_diagram_state()
+    doc = Document()
+    insert_lineage_diagram(doc, {"semantic_model": LINEAGE_MODEL, "report": {"pages": []}})
+    lines = list(doc.element.body.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}ln"))
+    arrows = [end for line in lines for end in line if end.tag.endswith(("headEnd", "tailEnd"))]
+    assert [end.tag.rsplit("}", 1)[1] for end in arrows] == ["tailEnd", "tailEnd"]  # source > staging > table
+    [note] = [p.text for p in doc.paragraphs if p.text.startswith("Further links")]
+    assert "Dim Site" in note and "stgUnused" not in note and "Fact Alone" not in note
+
+
+def test_previewers_that_size_columns_by_the_grid_see_the_intended_widths() -> None:
+    doc = build_doc({"semantic_model": LINEAGE_MODEL, "report": {"pages": []}, "project_name": "Sales"}, "default")
+    table = next(t for t in doc.tables if t.cell(0, 0).text == "Solution / Report Name")
+    grid = [int(c.get(qn("w:w"))) for c in table._tbl.tblGrid.findall(qn("w:gridCol"))]
+    assert grid == [3312, 6768]

@@ -51,7 +51,7 @@ The diagram reflects concrete code paths in the current repository; it does not 
 | Diagram | Source and dynamic generation | Word representation |
 | :-- | :-- | :-- |
 | **Semantic-model relationships** | [\`schema.py\`](../pbip_documenter/analysis/schema.py) selects connected tables and relationships, computes focus layouts, then creates actual nodes and attached connectors | Native grouped DrawingML shapes and relationship lines |
-| **End-to-end data lineage** | [\`lineage.py\`](../pbip_documenter/analysis/lineage.py) traces data sources, staging queries, loaded tables and report-page usage where discoverable | Native Word shapes, labels and connectors |
+| **End-to-end data lineage** | [\`lineage.py\`](../pbip_documenter/analysis/lineage.py) reads the Power Query code for which source or query feeds which staging query and table, and draws only those links; the ones that do not fit the columns are listed below the figure | Native Word shapes, labels and connectors |
 | **Report-page wireframes** | [\`wireframe.py\`](../pbip_documenter/docx_render/wireframe.py) derives visual zones, types and proportional layouts from PBIR geometry | Native Word shapes and text, not a pasted page capture |
 
 **Relationship diagram positioning:** the [crossing-aware schema layout](SCHEMA_LAYOUT_QUALITY.md) compares the historical layout with bounded, role-aware candidate positions and retains the lower-cost arrangement. Four model scales and real Contoso are exercised by CI with before/after Word-page evidence.

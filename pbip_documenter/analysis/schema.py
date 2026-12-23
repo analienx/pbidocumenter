@@ -577,8 +577,8 @@ def _render_focus(
                 ey,
                 color="8A8A8A",
                 dashed=not r.get("is_active", True),
-                start_arrow=both,
-                end_arrow=True,
+                start_arrow=True,  # filters flow from the "one" side to the "many" side, where the line starts
+                end_arrow=both,
                 connector_id=base + 2000 + i,
                 start_shape_id=ids[a],
                 end_shape_id=ids[b],

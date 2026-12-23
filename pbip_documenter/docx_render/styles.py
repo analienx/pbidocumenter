@@ -37,6 +37,21 @@ def _set_w(cell: typing.Any, w: typing.Any) -> typing.Any:
     pr.append(parse_xml(f'<w:tcW {nsdecls("w")} w:w="{w}" w:type="dxa"/>'))
 
 
+def match_column_grid(doc: typing.Any) -> None:
+    """Repeat each table's cell widths in its column grid.
+
+    Word sizes columns by the cells; LibreOffice, Google Docs and most previewers use the grid, which python-docx
+    leaves at equal widths.
+    """
+    for table in doc.tables:
+        columns = table._tbl.tblGrid.findall(qn("w:gridCol"))
+        row = table._tbl.find(qn("w:tr"))
+        widths = row.xpath("w:tc/w:tcPr/w:tcW[@w:type='dxa']/@w:w") if row is not None else []
+        if len(widths) == len(columns) and not row.xpath(".//w:gridSpan"):
+            for column, width in zip(columns, widths, strict=True):
+                column.set(qn("w:w"), str(width))
+
+
 def _no_borders(cell: typing.Any) -> typing.Any:
     pr = cell._tc.get_or_add_tcPr()
     old = pr.find(qn("w:tcBorders"))

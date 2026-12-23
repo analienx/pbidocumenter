@@ -111,7 +111,7 @@ drawn as <strong>native Word shapes and connectors</strong> rather than screensh
 
 <figure>
   <img src="images/hero-product.png" alt="Pages from generated Word specifications showing Power BI semantic-model relationships and report-page wireframes" width="1440" height="720">
-  <figcaption>Pages taken from documents the tool generated from a real PBIP project.</figcaption>
+  <figcaption>Pages taken from documents the tool generated from the public, fictional Contoso Retail project.</figcaption>
 </figure>
 
 <h2 id="why">Why this one</h2>
@@ -125,13 +125,13 @@ around, and each one is checkable before you install anything.</p>
 <p>Relationships, lineage and report wireframes are generated as DrawingML shapes, connectors and text. A reviewer
 can move a table box, re-route a connector or correct a label in Word, and the document is still a document. In the
 committed Contoso example: <strong>10 grouped diagrams, 266 native shape elements, 78 connector endpoint pairs and
-zero embedded image files</strong> — asserted by CI on every change, against the installed package rather than the
-source tree.</p>
+zero embedded image files</strong>. On every change, CI checks that the installed package still draws native shapes
+with connected endpoints and embeds no diagram as a picture.</p>
 
 <h3>The second run doesn't destroy your work</h3>
 <p>This is what usually kills generated documentation: someone writes the owner, the purpose, the refresh promise
 and the support path into the file, then the next regeneration wipes it and nobody regenerates again. Here, every
-owner-maintained field is carried into the new version, a field whose underlying source changed is flagged with a
+lasting owner field is carried into the new version (release-specific ones start blank), a field whose underlying source changed is flagged with a
 <code>[REVIEW: ...]</code> line instead of being overwritten, headings you renamed are still found, the previous
 document is never modified, and a document you edited is never silently replaced. It is verified end to end in
 real Microsoft Word — 21 owner-written areas, including links, bullets, tables and Unicode text, carried intact
@@ -200,8 +200,7 @@ repository, and committed so the evidence does not expire:</p>
   </figure>
 </div>
 <p>The images above are only previews. In that Contoso document itself there are <strong>10 grouped diagrams,
-266 native shape elements, 78 connector endpoint pairs and zero embedded image files</strong>, verified on every
-change by CI against the installed package. Source-based acceptance for the example: 12 tables, 55 measures,
+266 native shape elements, 78 connector endpoint pairs and zero embedded image files</strong>. Source-based acceptance for the example: 12 tables, 55 measures,
 19 relationships, 5 report pages, 54 visuals.</p>
 
 <h2 id="agents">Built for agentic development</h2>
