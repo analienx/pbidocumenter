@@ -550,6 +550,8 @@ def make_plan(
         # instead of failing a run that has nothing else to do.
         if output.exists() and (no_overwrite or check_replaceable(output, no_overwrite=False)):
             plan.held = "the existing document was edited or must not be replaced"
+        elif open_in_word(chosen.path):
+            plan.held = "it is open in Word"
         else:
             try:
                 plan.inherit = inherit_from(chosen, groups, extra)

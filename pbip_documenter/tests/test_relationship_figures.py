@@ -173,6 +173,15 @@ def test_lineage_uses_straight_lines_where_trunks_would_run_together() -> None:
     assert lineage.lineage_geometry(figure)["elbow"] == [False] and len(figure["links"]) == 4
 
 
+def test_a_table_may_have_the_name_of_its_source() -> None:
+    doc = Document()
+    lineage.insert_lineage_diagram(doc, {"semantic_model": {"tables": [{
+        "name": "SQL Server (erp)", "partitions": [{"m_expression": 'let Source = Sql.Database("erp", "db") in Source'}],
+    }]}})
+    assert "Figure" in "".join(p.text for p in doc.paragraphs)
+    assert sum(e.tag.endswith("}cNvCnPr") for e in doc.element.body.iter()) == 1
+
+
 def test_a_query_that_feeds_another_query_is_drawn_left_of_it() -> None:
     links = [("SQL", "raw"), ("raw", "clean"), ("clean", "Sales"), ("SQL", "Sales")]
     plan = lineage.plan_lineage(links, ["SQL"], ["raw", "clean"], ["Sales"])

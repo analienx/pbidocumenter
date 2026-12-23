@@ -174,7 +174,7 @@ Run the same `generate` command for every release. Fill in the owner fields in W
 
 **Renamed project folders.** A document in another folder of the same output folder is continued when it belongs to the same report identifier and report name, exactly one such folder exists, and that folder is not another project of the run. The new version is written to the folder of the new name, and the run says which folder it continued from (`PREDECESSOR_MOVED`). Reports without an identifier are matched by project name only, so for those pass `--previous` once.
 
-**After upgrading PBIP Documenter.** When a release changes what documents look like, the next plain run writes a new version for unchanged projects too (`LAYOUT_REFRESHED`), carries the owner's text as always and asks for no reviews. The revision history says that only the layout changed. If the older document cannot be continued yet (tracked changes, or an edited file at the `--output` path), it stays as it is, the run still succeeds and `LAYOUT_NOT_REFRESHED` names the reason.
+**After upgrading PBIP Documenter.** When a release changes what documents look like, the next plain run writes a new version for unchanged projects too (`LAYOUT_REFRESHED`), carries the owner's text as always and asks for no reviews. The revision history says that only the layout changed. If the older document cannot be continued yet (it is open in Word, has tracked changes, or is an edited file at the `--output` path), it stays as it is, the run still succeeds and `LAYOUT_NOT_REFRESHED` names the reason.
 
 **More about what is carried.**
 

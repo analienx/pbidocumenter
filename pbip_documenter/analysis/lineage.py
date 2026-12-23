@@ -189,7 +189,7 @@ def lineage_geometry(figure: typing.Any) -> dict[str, typing.Any]:
             "letters": letters}
 
 
-def _render(doc: typing.Any, figure: typing.Any, kinds: dict[str, str], pages: dict[str, set[str]]) -> None:
+def _render(doc: typing.Any, figure: typing.Any, pages: dict[str, set[str]]) -> None:
     number = next_figure()
     base = number * 10000
     g = lineage_geometry(figure)
@@ -208,7 +208,8 @@ def _render(doc: typing.Any, figure: typing.Any, kinds: dict[str, str], pages: d
                 start_shape_id=ids[c][left], end_shape_id=ids[c + 1][right], start_idx="3", end_idx="1",
             ))
     for c, col in enumerate(g["boxes"]):
-        names = {kinds[n] for n in col}
+        kinds = figure["kinds"][c]
+        names = set(kinds.values())
         title = "Loaded tables" if c == loaded else "Staging queries" if names == {"staging"} else (
             "Sources" if names == {"source"} else "Sources and queries")
         x, _, w, _ = next(iter(col.values()))
@@ -245,16 +246,19 @@ def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> None:
         label = f"{s['label']} ({hint})" if hint else s["label"]
         sources.setdefault(label, set()).update(n.split(":", 1)[1] for n in s["table_names"])
     staging = [e["name"] for e in expressions if e.get("result_type") == "Table"]
-    kinds = {**table_kinds(sm), **dict.fromkeys(staging, "staging"), **dict.fromkeys(sources, "source")}
+    loaded = table_kinds(sm)  # a table may have the name of a source, so the two are kept apart
+    kinds = {**loaded, **dict.fromkeys(staging, "staging"), **dict.fromkeys(sources, "source")}
     order = list(ROLE_LABEL)
-    names = sorted((t["name"] for t in tables), key=lambda n: (order.index(kinds[n]), n.casefold(), n))
+    names = sorted((t["name"] for t in tables), key=lambda n: (order.index(loaded[n]), n.casefold(), n))
     plan = plan_lineage(_lineage_links(expressions, tables, staging, sources), list(sources), staging, names)
     pages = table_pages(summary.get("report") or {})
     for figure in plan["figures"]:
-        _render(doc, figure, kinds, pages)
+        figure["kinds"] = [*({n: kinds[n] for n in c} for c in figure["columns"][:-1]),
+                           {n: loaded[n] for n in figure["columns"][-1]}]
+        _render(doc, figure, pages)
     notes = []
     if plan["figures"]:
-        shown = {kinds[n] for figure in plan["figures"] for col in figure["columns"] for n in col}
+        shown = {kind for figure in plan["figures"] for col in figure["kinds"] for kind in col.values()}
         labels = {"source": "Source", "staging": "Staging query", **ROLE_LABEL}
         _diagram_legend(doc, [(label, *TINT[kind]) for kind, label in labels.items() if kind in shown])
     for listed in plan["lists"]:

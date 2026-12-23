@@ -787,6 +787,55 @@ def test_a_plain_run_after_an_upgrade_refreshes_the_document_once(
     assert only(gen(capsys, project, out)[1])["status"] == "current"
 
 
+def test_a_real_document_of_the_previous_release_is_refreshed_by_a_plain_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The published 6.1.2 sample, filled in by an owner: landscape pages, old tables and all."""
+    contoso = Path(__file__).resolve().parents[2] / "examples" / "contoso-retail"
+    out = tmp_path / "out"
+    v10 = out / "contoso-retail" / "contoso-retail_DesignSpecification_full_v1.0.docx"
+    v10.parent.mkdir(parents=True)
+    values = {OWNER: ["Jane Owner"], CMDB: ["CI-4711"], REFRESH: ["Daily 06:00"], PURPOSE: ["Monitor profit."],
+              SCOPE: ["European retail only."]}
+    edit(LEGACY.with_name("contoso_full_6.1.2.docx"), v10, values)
+    doc = Document(str(v10))
+    chapter = next(p for p in doc.paragraphs if p.text.startswith("2. ") and "Solution" in p.text
+                   and p.style.name.startswith("Heading"))
+    chapter.insert_paragraph_before("Glossary", style="Heading 2")
+    chapter.insert_paragraph_before("GM means gross margin.")
+    doc.save(str(v10))
+    before = v10.read_bytes()
+
+    code, result = gen(capsys, contoso, out, "--mode", "full")
+    v11 = Path(result["outputs"][0])
+    assert code == 0 and v11.name == "contoso-retail_DesignSpecification_full_v1.1.docx"
+    assert [d["code"] for d in result["diagnostics"]] == ["LAYOUT_REFRESHED"]
+    report = only(result)
+    assert report["review_items"] == [] and report["contributions"]["not_carried"] == 0
+    assert {place: field(v11, place) for place in values} == {place: lines[0] for place, lines in values.items()}
+    text = [p.text for p in Document(str(v11)).paragraphs]
+    assert text.count("Glossary") == 1 and text.count("GM means gross margin.") == 1
+    assert not any("REVIEW:" in t or "local-only mode" in t for t in text)
+    assert v10.read_bytes() == before
+    assert only(gen(capsys, contoso, out, "--mode", "full")[1])["status"] == "current"
+
+
+def test_a_document_open_in_word_is_not_refreshed_behind_the_owners_back(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "out"
+    with monkeypatch.context() as older:
+        _older_release(older)
+        v10 = Path(gen(capsys, project, out)[1]["outputs"][0])
+    lock = v10.with_name("~$" + v10.name[2:])
+    lock.write_bytes(b"")
+    code, result = gen(capsys, project, out)
+    assert code == 0 and only(result)["status"] == "current" and result["outputs"] == []
+    assert "LAYOUT_NOT_REFRESHED" in [d["code"] for d in result["diagnostics"]]
+    lock.unlink()
+    assert len(gen(capsys, project, out)[1]["outputs"]) == 1
+
+
 def test_an_upgrade_never_turns_an_up_to_date_run_into_a_failure(
     tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
