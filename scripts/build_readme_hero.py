@@ -35,7 +35,7 @@ def detail_images(root: Path = BASE) -> dict[str, Path]:
     shots = root / "showcase"
     inputs = {
         "detail-lineage.jpg": ("model-lineage.jpg", (0.045, 0.113, 0.963, 0.733)),
-        "detail-wireframe.jpg": ("report-wireframe.jpg", (0.069, 0.077, 0.934, 0.475)),
+        "detail-wireframe.jpg": ("report-wireframe.jpg", (0.069, 0.140, 0.934, 0.462)),
     }
     result = {}
     for target, (source, fractions) in inputs.items():
@@ -102,7 +102,7 @@ def create(root: Path = BASE) -> dict[str, Path]:
     # Subtle grid on the graphic side; do not imply a fabricated software UI.
     for x in range(675, 1450, 105):
         draw.line((x, 0, x - 190, 720), fill=(28, 50, 79), width=1)
-    draw.rounded_rectangle((77, 75, 338, 115), radius=11, fill=(29, 56, 79))
+    draw.rounded_rectangle((77, 75, 358, 115), radius=11, fill=(29, 56, 79))
     draw.text((97, 85), "POWER BI  /  PBIP + PBIR", font=typography(17, True), fill=(144, 231, 222))
     draw.text((74, 176), "PBIP", font=typography(91, True), fill=TEXT)
     draw.text((74, 287), "Documenter", font=typography(76, True), fill=TEXT)
