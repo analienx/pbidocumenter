@@ -104,7 +104,7 @@ def plan_schema_views(summary: typing.Any) -> dict[str, typing.Any]:
         size = 2 * ROWS_PER_SIDE
         for part, start in enumerate(range(0, len(names), size), 1):
             chunk = names[start : start + size]
-            lines = [
+            lines: list[dict[str, typing.Any]] = [
                 {
                     "table": n, "role": roles[n],
                     "joins": list(dict.fromkeys(_columns(r) for r in pairs[anchor][n])),
@@ -122,7 +122,7 @@ def plan_schema_views(summary: typing.Any) -> dict[str, typing.Any]:
     one = {n for targets in pairs.values() for n in targets}
     uses = {n: sum(n in targets for targets in pairs.values()) for n in one}
     rows = sorted(one, key=lambda n: (-uses[n], n.casefold(), n))
-    matrix = {
+    matrix: dict[str, typing.Any] = {
         "columns": anchors[:_SCHEMA_MATRIX_COLUMNS], "rows": rows[:_SCHEMA_MATRIX_ROWS],
         "hidden_columns": max(0, len(anchors) - _SCHEMA_MATRIX_COLUMNS),
         "hidden_rows": max(0, len(rows) - _SCHEMA_MATRIX_ROWS),

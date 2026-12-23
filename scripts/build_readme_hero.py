@@ -34,8 +34,8 @@ def typography(size: int, bold: bool = False) -> ImageFont.ImageFont:
 def detail_images(root: Path = BASE) -> dict[str, Path]:
     shots = root / "showcase"
     inputs = {
-        "detail-lineage.jpg": ("model-lineage.jpg", (0.045, 0.113, 0.963, 0.733)),
-        "detail-wireframe.jpg": ("report-wireframe.jpg", (0.069, 0.140, 0.934, 0.462)),
+        "detail-lineage.jpg": ("model-lineage.jpg", (0.075, 0.552, 0.935, 0.868)),
+        "detail-wireframe.jpg": ("report-wireframe.jpg", (0.069, 0.172, 0.934, 0.462)),
     }
     result = {}
     for target, (source, fractions) in inputs.items():
