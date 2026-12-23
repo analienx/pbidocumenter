@@ -35,7 +35,7 @@ def detail_images(root: Path = BASE) -> dict[str, Path]:
     shots = root / "showcase"
     inputs = {
         "detail-lineage.jpg": ("model-lineage.jpg", (0.075, 0.552, 0.935, 0.868)),
-        "detail-wireframe.jpg": ("report-wireframe.jpg", (0.105, 0.174, 0.895, 0.446)),
+        "detail-wireframe.jpg": ("report-wireframe.jpg", (0.113, 0.1785, 0.902, 0.4475)),
     }
     result = {}
     for target, (source, fractions) in inputs.items():

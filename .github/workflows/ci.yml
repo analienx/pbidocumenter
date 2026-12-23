@@ -110,6 +110,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install headless Word renderer
+        timeout-minutes: 5
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libreoffice-writer fonts-liberation2
@@ -131,6 +132,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install headless Word renderer
+        timeout-minutes: 5
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends libreoffice-writer fonts-liberation2
