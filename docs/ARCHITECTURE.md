@@ -58,7 +58,7 @@ The diagram reflects concrete code paths in the current repository; it does not 
 
 **Editable means the diagram consists of Word drawing objects.** Users can modify their shapes/text/position in a compatible Word editor (some edits may require selecting or ungrouping objects). **Dynamic means regenerated when the generator is run again.** It does *not* mean live data interaction, automatic syncing from the PBIP after document creation, or a live Power BI dashboard.
 
-The public [full Contoso DOCX](samples/Contoso-Retail-full.docx) currently contains **10 grouped diagrams, 266 native Word shape elements and 78 connector endpoint pairs**, and no embedded media files. [Installed-wheel generation CI](../scripts/ci_docx_generation_smoke.py) checks diagram structures so this feature cannot quietly regress to flattened images.
+The public [full Contoso DOCX](samples/Contoso-Retail-full.docx) currently contains **10 grouped diagrams, 264 native Word shape elements and 76 connector endpoint pairs**; its only embedded picture is the header logo. [Installed-wheel generation CI](../scripts/ci_docx_generation_smoke.py) checks diagram structures so this feature cannot quietly regress to flattened images.
 
 The README's JPG/PNG illustrations are *previews made by PDF-rendering the Word document*. The **DOCX itself retains native shapes**. The wireframe conveys visual types and bindings, not live dataset values or pixel-identical report renders.
 
@@ -95,6 +95,6 @@ This keeps documentation claims proportionate to available evidence.
 
 ## Generated-output documentation
 
-The [gallery](EXAMPLES.md) is sourced from actual DOCX PDF rendering in [successful main CI](https://github.com/analienx/pbidocumenter/actions/runs/41021358575). Each screenshot is mapped to its source Word file and original PDF page in [the provenance manifest](images/showcase-provenance.json). This prevents attractive but disconnected mock screenshots from becoming misleading documentation.
+The [gallery](EXAMPLES.md) is sourced from actual DOCX PDF rendering in [a CI run](https://github.com/analienx/pbidocumenter/actions/runs/51298843009). Each screenshot is mapped to its source Word file and original PDF page in [the provenance manifest](images/showcase-provenance.json). This prevents attractive but disconnected mock screenshots from becoming misleading documentation.
 
 **Full product code review:** [2026-10-30 independent review and release-readiness gaps](FULL_PRODUCT_CODE_REVIEW_2026-10-30.md).

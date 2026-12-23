@@ -19,8 +19,6 @@
 
 The document describes semantic-model structure and relationships. It doesn't invent table definitions or ask you to reconstruct the model manually.
 
-> The sample files and screenshots predate 6.1.2. Their *lineage* figure (not the relationship diagram above) joins two staging queries to tables that do not use them; the generator no longer draws such links.
-
 ## 02 / Understand every report page
 
 [![Detail of the real generated PBIR executive overview wireframe](images/showcase/detail-wireframe.jpg)](images/showcase/report-wireframe.jpg)
@@ -29,7 +27,7 @@ The document describes semantic-model structure and relationships. It doesn't in
 
 ### What makes these diagrams different?
 
-**Source-driven generation:** on each invocation, PBIP Documenter recalculates model, lineage and page-layout diagrams from the current project. **Native Word output:** the public example's DOCX has 10 grouped diagrams, 266 shape elements and 78 connector endpoint pairs; no image files are embedded. **Editable, not live-synced:** you can adjust the Word drawing objects; rerun the generator to reflect later PBIP changes. [Inspect the real DOCX](samples/Contoso-Retail-full.docx) or [the implementation](ARCHITECTURE.md#native-word-diagrams--not-static-images).
+**Source-driven generation:** on each invocation, PBIP Documenter recalculates model, lineage and page-layout diagrams from the current project. **Native Word output:** the public example's DOCX has 10 grouped diagrams, 264 shape elements and 76 connector endpoint pairs; the only embedded picture is the header logo. **Editable, not live-synced:** you can adjust the Word drawing objects; rerun the generator to reflect later PBIP changes. [Inspect the real DOCX](samples/Contoso-Retail-full.docx) or [the implementation](ARCHITECTURE.md#native-word-diagrams--not-static-images).
 
 ## 03 / See the engineering detail
 
@@ -58,12 +56,12 @@ The result also includes [categorized technical observations](images/showcase/te
 | Report pages | **5 of 5** |
 | Report visual totals | **54 of 54** |
 
-The [successful GitHub CI run](https://github.com/analienx/pbidocumenter/actions/runs/41021358575) produced the actual DOCX files, rendered the PDFs and checked the inventories against source. The concise version rendered to **18 pages**, the full version to **27 pages**, with no detected text blocks outside page bounds in that run. Those are test results for this fixture, **not universal document-length or design guarantees**.
+The [successful GitHub CI run](https://github.com/analienx/pbidocumenter/actions/runs/51298843009) produced the actual DOCX files, rendered the PDFs and checked the inventories against source. The concise version rendered to **18 pages**, the full version to **27 pages**, with no detected text blocks outside page bounds in that run. Those are test results for this fixture, **not universal document-length or design guarantees**.
 
 ### Where these images came from
 
 - **Source:** [public fictional Contoso Retail PBIP](../examples/contoso-retail/)
-- **Generated document:** installed-wheel output from CI run `41021358575` (commit `750cedc`)
+- **Generated document:** installed-wheel output from CI run `51298843009` (commit `a53a86c`)
 - **Screenshots:** full PDF pages from LibreOffice; hero and detail images are explicitly labeled compositions/crops of those actual pages
 - **Traceability:** [image hashes and page provenance](images/showcase-provenance.json) · [sample SHA-256 checksums](samples/README.md)
 - **Limitation:** LibreOffice verifies repeatable PDF rendering, but Microsoft Word may paginate differently. Final business and Word-layout approval remains a human decision.

@@ -124,8 +124,8 @@ around, and each one is checkable before you install anything.</p>
 <h3>The diagrams are real Word objects, not pictures</h3>
 <p>Relationships, lineage and report wireframes are generated as DrawingML shapes, connectors and text. A reviewer
 can move a table box, re-route a connector or correct a label in Word, and the document is still a document. In the
-committed Contoso example: <strong>10 grouped diagrams, 266 native shape elements, 78 connector endpoint pairs and
-zero embedded image files</strong>. On every change, CI checks that the installed package still draws native shapes
+committed Contoso example: <strong>10 grouped diagrams, 264 native shape elements, 76 connector endpoint pairs and
+no diagram stored as a picture</strong> (the one image in the file is the header logo). On every change, CI checks that the installed package still draws native shapes
 with connected endpoints and embeds no diagram as a picture.</p>
 
 <h3>The second run doesn't destroy your work</h3>
@@ -200,7 +200,8 @@ repository, and committed so the evidence does not expire:</p>
   </figure>
 </div>
 <p>The images above are only previews. In that Contoso document itself there are <strong>10 grouped diagrams,
-266 native shape elements, 78 connector endpoint pairs and zero embedded image files</strong>. Source-based acceptance for the example: 12 tables, 55 measures,
+264 native shape elements, 76 connector endpoint pairs and
+no diagram stored as a picture</strong>. Source-based acceptance for the example: 12 tables, 55 measures,
 19 relationships, 5 report pages, 54 visuals.</p>
 
 <h2 id="agents">Built for agentic development</h2>
