@@ -800,7 +800,7 @@ def test_a_real_document_of_the_previous_release_is_refreshed_by_a_plain_run(
     edit(LEGACY.with_name("contoso_full_6.1.2.docx"), v10, values)
     doc = Document(str(v10))
     chapter = next(p for p in doc.paragraphs if p.text.startswith("2. ") and "Solution" in p.text
-                   and p.style.name.startswith("Heading"))
+                   and str(p.style and p.style.name).startswith("Heading"))
     chapter.insert_paragraph_before("Glossary", style="Heading 2")
     chapter.insert_paragraph_before("GM means gross margin.")
     doc.save(str(v10))
