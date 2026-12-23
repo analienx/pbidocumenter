@@ -53,7 +53,7 @@ TINT = {
     "plan": ("FCE8F2", C.RUBINE),
     "helper": ("F1F3F5", "9AA3AE"),
     "source": ("E5F5FC", C.SKY),
-    "staging": ("FFF6D9", "D9A900"),
+    "staging": ("F1ECFA", "7E63B8"),
 }
 
 

@@ -81,7 +81,7 @@ def _set_borders(
 
 
 def _set_table_borders(table: typing.Any) -> typing.Any:
-    """Horizontal hairlines only: columns are told apart by their alignment."""
+    """Horizontal hairlines only."""
     tbl = table._tbl
     tpr = tbl.tblPr if tbl.tblPr is not None else parse_xml(f"<w:tblPr {nsdecls('w')}/>")
     old = tpr.find(qn("w:tblBorders"))

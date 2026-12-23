@@ -27,6 +27,7 @@ from pbip_documenter.docx_render.diagrams import (
 )
 from pbip_documenter.docx_render.tables import data_table
 from pbip_documenter.docx_render.typography import body, callout
+from pbip_documenter.ui import plural
 
 ROWS_PER_SIDE = 10  # more tables than two full columns continue in a second figure
 # Inches. The canvas is the text width of a portrait page.
@@ -223,21 +224,19 @@ def _render_matrix(doc: typing.Any, matrix: typing.Any) -> None:
     for row in table.rows:
         for cell in row.cells[1:]:
             cell.paragraphs[0].alignment = WD_ALIGN_PARAGRAPH.CENTER
-    hidden = [f"{matrix[key]} {word}" for key, word in (("hidden_rows", "filtering"), ("hidden_columns", "filtered"))
-              if matrix[key]]
-    if hidden:
-        body(doc, f"The overview shows the best connected tables; {' and '.join(hidden)} table(s) are only in the "
-                  "Relationships table.")
+    if matrix["hidden_rows"] or matrix["hidden_columns"]:
+        body(doc, f"The overview shows the best connected tables and leaves out {plural(matrix['hidden_rows'], 'row')} "
+                  f"and {plural(matrix['hidden_columns'], 'column')}. The Relationships table is complete.")
 
 
-def insert_star_schema(doc: typing.Any, summary: typing.Any) -> str:
+def insert_star_schema(doc: typing.Any, summary: typing.Any) -> None:
     plan = plan_schema_views(summary)
     if not plan["tables"]:
         callout(doc, "No semantic model tables found - relationship diagram cannot be generated.")
-        return "Schema views unavailable (no tables)"
+        return
     if not plan["stars"]:
         callout(doc, "No relationships between tables - relationship diagram cannot be generated.")
-        return "Schema views unavailable (no relationships)"
+        return
     if len(plan["matrix"]["columns"]) > 1:
         _render_matrix(doc, plan["matrix"])
         doc.add_paragraph()
@@ -252,5 +251,4 @@ def insert_star_schema(doc: typing.Any, summary: typing.Any) -> str:
         notes.append("Dashed lines are inactive relationships.")
     _diagram_legend(doc, items, " ".join(notes))
     if plan["left_out"]:
-        body(doc, f"{plan['left_out']} relationship(s) are not drawn; the Relationships table lists every one.")
-    return f"Semantic model relationship diagrams ({len(plan['stars'])} diagram(s))"
+        body(doc, f"Not drawn: {plural(plan['left_out'], 'relationship')}. The Relationships table lists every one.")

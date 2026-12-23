@@ -427,6 +427,7 @@ class Plan:
     mode: str = "default"
     previous: Previous | None = None
     inherit: Inherit | None = None
+    moved: bool = False  # found in the output folder of the project's earlier name
     held: str | None = None  # why an up-to-date document was not given the current layout
 
     def context(self) -> Context:
@@ -497,6 +498,7 @@ def make_plan(
     identity = identity_of(summary, project_name)
     groups, config = compute_groups(summary), config_sha(mode, template, logo)
     chosen: Previous | None = None
+    moved = False
     if template and template.is_file():
         try:
             embedded, _ = package.read_meta(template)
@@ -518,6 +520,7 @@ def make_plan(
             chosen = choose_head(_candidates(search_dir, identity, logical, report_name), mode)
             if chosen is None and explicit_output is None:
                 chosen = _moved_from(search_dir, identity, report_name, mode, others)
+                moved = chosen is not None
     if document_version is not None:
         wanted = _version_tuple(document_version)
         if wanted is None:
@@ -535,7 +538,7 @@ def make_plan(
                 (summary.get("semantic_model") or {}).get("logical_id"), source_sha256, config, groups, mode)
     if chosen is None:
         return plan
-    plan.previous = chosen
+    plan.previous, plan.moved = chosen, moved
     meta = chosen.meta
     wanted_elsewhere = explicit_output is not None and explicit_output.resolve() != chosen.path.resolve()
     unchanged = bool(meta and not force and document_version is None and meta["source_sha256"] == source_sha256
@@ -566,7 +569,7 @@ def make_plan(
 def plan_notes(plan: Plan) -> list[tuple[str, str]]:
     """(code, message) for what a plain run decided by itself; both commands print these."""
     notes: list[tuple[str, str]] = []
-    if plan.previous and plan.previous.path.parent != plan.output.parent:
+    if plan.previous and plan.moved:
         folder = plan.previous.path.parent.name
         notes.append(("PREDECESSOR_MOVED", f"Continuing this report's document from the folder '{folder}'"))
     if plan.held:

@@ -37,7 +37,8 @@ WIREFRAME_V2 = True  # Use v2 wireframe rendering engine
 # Layout Thresholds
 # ═══════════════════════════════════════════════════════════════════════════
 _COMPACT_ROWS_PER_PAGE = 35  # Max rows before forcing page break
-_LINEAGE_MAX_ROWS = 20  # Max rows in lineage tables
+_LINEAGE_MAX_ROWS = 10  # Boxes in one column of a lineage figure
+_LINEAGE_MAX_LISTED = 30  # Names listed in one sentence below it
 _SCHEMA_MAX_DIAGRAMS = 12  # Relationship figures per document; what is left out is counted below them
 _SCHEMA_MATRIX_COLUMNS = 8  # Filtered tables in the overview matrix
 _SCHEMA_MATRIX_ROWS = 30  # Filtering tables in the overview matrix

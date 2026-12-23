@@ -26,7 +26,7 @@ EXPECTED = {
 }
 PAGES = {  # the first page after the contents list that shows this text
     "contents.jpg": "Table of Contents",
-    "semantic-model.jpg": "Data lineage:",
+    "semantic-model.jpg": "3.1.1 Table inventory",
     "model-lineage.jpg": "Which table filters which",
     "power-query.jpg": "Full M / Power Query code",
     "dax-measures.jpg": "Full DAX code",

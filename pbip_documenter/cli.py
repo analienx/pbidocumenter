@@ -80,8 +80,8 @@ def find_template(explicit: typing.Any = None) -> str | None:
 def find_logo(explicit: typing.Any = None) -> str | None:
     """The explicit logo, else a ``logo.png`` (or .jpg ...) left in the working folder or ``Templates``.
 
-    None means the built-in NewCo placeholder. Names are tried in a fixed order so the same folder always gives the same logo,
-    and the name is matched however it is capitalised, as Windows would.
+    None means the built-in NewCo placeholder. Names are tried in a fixed order so the same folder always gives the
+    same logo, and the name is matched however it is capitalised, as Windows would.
     """
     if explicit:
         return str(explicit)

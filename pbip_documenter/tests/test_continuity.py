@@ -753,6 +753,7 @@ def _report_project(root: Path, name: str, logical_id: str) -> Path:
     pages = report / "definition" / "pages"
     pages.mkdir(parents=True)
     (pages / "pages.json").write_text('{"pageOrder": []}', encoding="utf-8")
+    (report / "definition" / "report.json").write_text("{}", encoding="utf-8")
     (report / "definition.pbir").write_text('{"version": "4.0"}', encoding="utf-8")
     (report / ".platform").write_text(json.dumps({
         "metadata": {"type": "Report", "displayName": "Sales"}, "config": {"logicalId": logical_id},
@@ -762,6 +763,7 @@ def _report_project(root: Path, name: str, logical_id: str) -> Path:
 
 def _older_release(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(plan_module, "VERSION", "6.1.2")
+    monkeypatch.setattr(plan_module, "OUTPUT_CHANGED_IN", (6, 1, 0))
 
 
 def test_a_plain_run_after_an_upgrade_refreshes_the_document_once(

@@ -1,13 +1,15 @@
-"""Data lineage diagram generation."""
+"""Data lineage: which source or query feeds which staging query and table.
 
-import math
+`plan_lineage` decides what is drawn and `lineage_geometry` where; both are pure functions.
+"""
+
 import re
 import typing
 from collections.abc import Collection, Container
 
 from pbip_documenter.analysis.connectors import _scan_all_sources
-from pbip_documenter.analysis.schema import ROLE_LABEL, table_kinds
-from pbip_documenter.config import _LINEAGE_MAX_ROWS, C
+from pbip_documenter.analysis.schema import BOX_H, GAP_H, ROLE_LABEL, TALL_H, _wrap, table_kinds
+from pbip_documenter.config import _LINEAGE_MAX_LISTED, _LINEAGE_MAX_ROWS, C
 from pbip_documenter.docx_render.diagrams import (
     TINT,
     _diagram_legend,
@@ -18,7 +20,10 @@ from pbip_documenter.docx_render.diagrams import (
     _insert_diagram,
     next_figure,
 )
-from pbip_documenter.docx_render.typography import body, page_break
+from pbip_documenter.docx_render.typography import body
+from pbip_documenter.ui import plural
+
+HEADER_H = 0.3  # inches, above the boxes
 
 # A comment, a quoted identifier, text, a [Column] access, or a plain identifier: only identifiers can name a query.
 _M_TOKEN = re.compile(
@@ -69,194 +74,191 @@ def _lineage_links(
     return links
 
 
-def _lineage_one_slice(
-    doc: typing.Any,
-    src_slice: typing.Any,
-    stg_slice: typing.Any,
-    tbl_slice: typing.Any,
-    caption: typing.Any,
-    part_label: typing.Any = None,
-    links: Collection[tuple[str, str]] = (),
-    tbl_pg_map: typing.Any = None,
-) -> set[tuple[str, str]]:
-    """Draw one figure and return the links it shows: those between neighbouring columns."""
-    drawn: set[tuple[str, str]] = set()
-    E = _emu
-    LW = E(6.5)
-    BADGE_W = E(0.55)
-    row_h = E(0.34)
-    row_gap = E(0.07)
-    hdr_h = E(0.22)
-    banner_h = (E(0.20) + E(0.05)) if part_label else 0
-    y_start = banner_h + hdr_h + E(0.08)
-    PIPE: list[typing.Any] = [
-        ("Data Sources", "source", src_slice),
-        ("Staging Queries", "staging", stg_slice),
-        ("Loaded Tables", "fact", tbl_slice),
-    ]
-    active = [(lbl, clr, data) for lbl, clr, data in PIPE if data]
-    if not active:
-        return drawn
-    n_cols = len(active)
-    col_gap = E(0.28)
-    pipe_w = LW - BADGE_W - E(0.12)
-    col_bw = (pipe_w - (n_cols - 1) * col_gap) // n_cols
-    col_x = [i * (col_bw + col_gap) for i in range(n_cols)]
-    badge_x = pipe_w + E(0.12)
-    max_rows = max(len(d) for _, _, d in active)
-    room = int(col_bw / E(0.078))  # characters of 9 pt bold that fit a box
-
-    def box_text(text: str) -> list[dict[str, typing.Any]]:
-        short = text if len(text) <= room else text[: room - 3] + "..."
-        return [{"text": short, "sz": 18, "bold": True, "color": C.CHARCOAL}]
-
-    LH = y_start + max_rows * (row_h + row_gap) + E(0.1)
-    shapes: list[typing.Any] = []
-    if part_label:
-        shapes.append(_dml_header_label(0, 0, LW, E(0.20), part_label, C.DGRAY))
-    for i, (lbl, _, _) in enumerate(active):
-        shapes.append(_dml_header_label(col_x[i], banner_h, col_bw, hdr_h, lbl, C.PACIFIC))
-    shapes.append(_dml_header_label(badge_x, banner_h, BADGE_W, hdr_h, "Pages", C.PACIFIC))
-    col_pts: list[typing.Any] = []
-    col_lbls: list[typing.Any] = []
-    for ci, (lbl, kind, data) in enumerate(active):
-        pts: list[typing.Any] = []
-        lbls: list[typing.Any] = []
-        for ri, item in enumerate(data):
-            y = y_start + ri * (row_h + row_gap)
-            text, box = item, kind
-            if lbl == "Loaded Tables":
-                t, box = item
-                text = t.get("name") or "?"
-                pg_count = len(tbl_pg_map.get(text, set())) if tbl_pg_map else 0
-                shapes.append(
-                    _dml_shape(
-                        badge_x,
-                        y,
-                        BADGE_W,
-                        row_h,
-                        None,
-                        [{"text": str(pg_count) if pg_count else "\u2014", "sz": 18, "bold": bool(pg_count),
-                          "color": C.CHARCOAL if pg_count else "8A8A8A"}],
-                        lIns="18000",
-                        rIns="18000",
-                        tIns="9000",
-                        bIns="9000",
-                        anchor="ctr",
-                    )
-                )
-            fill, border = TINT[box]
-            shapes.append(_dml_shape(col_x[ci], y, col_bw, row_h, fill, box_text(text), border_color=border,
-                                     border_w="9525"))
-            pts.append((col_x[ci] + col_bw, y + row_h // 2))
-            lbls.append(text)
-        col_pts.append(pts)
-        col_lbls.append(lbls)
-    ag = E(0.03)
-    for ci in range(n_cols - 1):
-        lpts = col_pts[ci]
-        llbls = col_lbls[ci]
-        rpts = col_pts[ci + 1]
-        rlbls = col_lbls[ci + 1]
-        rx_start = col_x[ci + 1]
-        for left, (lx, ly) in zip(llbls, lpts, strict=True):
-            for right, (_, ry) in zip(rlbls, rpts, strict=True):
-                if (left, right) in links:
-                    shapes.append(_dml_connector(lx + ag, ly, rx_start - ag, ry, color="7A879B"))
-                    drawn.add((left, right))
-    _insert_diagram(doc, shapes, LW, LH, caption)
-    return drawn
+def table_pages(report: typing.Any) -> dict[str, set[str]]:
+    """Table name -> the report pages with a visual that uses it."""
+    used: dict[str, set[str]] = {}
+    for page in report.get("pages") or []:
+        for visual in page.get("visuals") or []:
+            for f in visual.get("fields") or []:
+                if f.get("entity") and f["entity"] != ".":
+                    used.setdefault(f["entity"], set()).add(page.get("display_name", "?"))
+    return used
 
 
-def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> typing.Any:
-    sm = summary.get("semantic_model") or {}
-    rpt = summary.get("report") or {}
-    tables = sm.get("tables", [])
-    pages = rpt.get("pages", [])
-    all_sources_data = _scan_all_sources(sm.get("expressions", []), tables)
-    src_label_map: dict[str, set[str]] = {}
-    for s in all_sources_data:
-        lbl = s["label"]
-        srv = s["server"]
-        if srv and srv != "(auto-detect)":
-            if "fabric.microsoft.com" in srv:
-                hint = "Fabric"
-            elif "snowflakecomputing.com" in srv:
-                hint = srv.split(".")[0][:10]
-            elif "powerplatform" in srv.lower() or "dataflow" in srv.lower():
-                hint = ""
-            else:
-                hint = srv.split(".")[0][:10]
-            if hint:
-                lbl = f"{lbl} ({hint})"
-        display = lbl[:28]
-        src_label_map.setdefault(display, set()).update(n.split(":", 1)[1] for n in s["table_names"])
-    src_labels = list(src_label_map.keys())
-    staging = [e["name"] for e in sm.get("expressions", []) if e.get("result_type") == "Table"]
-    kinds = table_kinds(sm)
-    order = list(ROLE_LABEL)
-    all_t = sorted(((t, kinds.get(t.get("name"), "helper")) for t in tables), key=lambda pair: order.index(pair[1]))
-    figure = next_figure()
-    tbl_pg_map: dict[typing.Any, typing.Any] = {}
-    for pg in pages:
-        for v in pg.get("visuals", []):
-            for f in v.get("fields", []):
-                ent = f.get("entity", "")
-                if ent and ent != ".":
-                    tbl_pg_map.setdefault(ent, set()).add(pg.get("display_name", "?"))
-    links = _lineage_links(sm.get("expressions", []), tables, staging, src_label_map)
-    drawn: set[tuple[str, str]] = set()
-    max_rows = max(len(src_labels), len(staging) or 1, len(all_t), 1)
-    if max_rows <= _LINEAGE_MAX_ROWS:
-        drawn |= _lineage_one_slice(
-            doc,
-            src_labels,
-            staging,
-            all_t,
-            caption=f"Figure {figure} \u2014 Data lineage: sources and queries, the tables they load, and how many "
-                    "report pages use each table",
-            links=set(links),
-            tbl_pg_map=tbl_pg_map,
-        )
-    else:
-        n = math.ceil(max_rows / _LINEAGE_MAX_ROWS)
-        slices = [
-            (
-                src_labels[i * _LINEAGE_MAX_ROWS : (i + 1) * _LINEAGE_MAX_ROWS],
-                staging[i * _LINEAGE_MAX_ROWS : (i + 1) * _LINEAGE_MAX_ROWS],
-                all_t[i * _LINEAGE_MAX_ROWS : (i + 1) * _LINEAGE_MAX_ROWS],
-            )
-            for i in range(n)
-        ]
-        slices = [s for s in slices if any(s)]
-        for si, (ss, st, stbl) in enumerate(slices):
-            tn = ", ".join((t.get("name") or "?") for t, _ in stbl[:3])
-            if len(stbl) > 3:
-                tn += f" ... +{len(stbl) - 3}"
-            cap = f"Figure {figure}.{si + 1} \u2014 Data lineage part {si + 1}/{len(slices)}"
-            if stbl:
-                cap += f" | tables: {tn}"
-            drawn |= _lineage_one_slice(
-                doc,
-                ss,
-                st,
-                stbl,
-                caption=cap,
-                part_label=f"Lineage diagram \u2014 part {si + 1} / {len(slices)}",
-                links=set(links),
-                tbl_pg_map=tbl_pg_map,
-            )
-            if si < len(slices) - 1:
-                page_break(doc)
-    _diagram_legend(
-        doc,
-        [(label, *TINT[kind]) for kind, label in (("source", "Source"), ("staging", "Staging query"),
-                                                  *ROLE_LABEL.items())
-         if {"source": src_labels, "staging": staging}.get(kind) or kind in {k for _, k in all_t}],
-    )
-    rest: dict[str, list[str]] = {}
+def plan_lineage(
+    links: list[tuple[str, str]], sources: list[str], staging: list[str], tables: list[str]
+) -> dict[str, typing.Any]:
+    """``figures`` with their columns of names, and what is said in words: ``rest`` (links), ``unused``, ``unfed``.
+
+    Tables that come through staging queries and tables that load straight from a source are separate figures, so
+    that no line has to pass behind a column. Each figure repeats the sources and queries its own tables need.
+    """
+    feeds: dict[str, list[str]] = {}
     for left, right in links:
-        if (left, right) not in drawn:
-            rest.setdefault(left, []).append(right)
-    if rest:  # links that skip the staging column, stay within a column, or cross two parts of a split figure
-        body(doc, "Further links: " + "; ".join(f"{left} \u2192 {', '.join(names)}" for left, names in rest.items()) + ".")
+        feeds.setdefault(right, []).append(left)
+    rank = {name: i for i, name in enumerate([*sources, *staging, *tables])}
+    queries = set(staging)
+
+    def feeding(names: list[str], among: Container[str] = rank) -> list[str]:
+        """What feeds these, each as near as possible to the height of what it feeds."""
+        rows: dict[str, list[int]] = {}
+        for row, name in enumerate(names):
+            for left in feeds.get(name, []):
+                if left in among:
+                    rows.setdefault(left, []).append(row)
+        return sorted(rows, key=lambda n: (sum(rows[n]) / len(rows[n]), rank[n]))
+
+    def columns(chunk: list[str], staged: bool) -> list[list[str]]:
+        near = feeding(chunk, queries) if staged else feeding(chunk)
+        return [c for c in (feeding(near) if staged else [], near, chunk) if c]
+
+    figures: list[dict[str, typing.Any]] = []
+    for staged in (True, False):
+        group = [t for t in tables if t in feeds and any(f in queries for f in feeds[t]) == staged]
+        # Tables with the same origin stand together, which keeps lines from crossing.
+        origin = {t: [rank[c[0]] for c in columns([t], staged)] for t in group}
+        chunks: list[list[str]] = []
+        for name in sorted(group, key=lambda t: origin[t]):
+            if chunks and all(len(c) <= _LINEAGE_MAX_ROWS for c in columns([*chunks[-1], name], staged)):
+                chunks[-1].append(name)
+            else:
+                chunks.append([name])
+        for part, chunk in enumerate(chunks, 1):
+            cols = [c[:_LINEAGE_MAX_ROWS] for c in columns(chunk, staged)]
+            shown = [(left, right) for left, right in links
+                     if any(left in a and right in b for a, b in zip(cols, cols[1:], strict=False))]
+            figures.append({"staged": staged, "part": part, "parts": len(chunks), "columns": cols, "links": shown})
+
+    reached: set[str] = set()
+    pending = list(tables)
+    while pending:
+        for left in feeds.get(pending.pop(), []):
+            if left not in reached:
+                reached.add(left)
+                pending.append(left)
+    unused = [q for q in staging if q not in reached]
+    drawn = {link for figure in figures for link in figure["links"]}
+    return {"figures": figures, "unused": unused, "unfed": [t for t in tables if t not in feeds],
+            "rest": [link for link in links if link not in drawn and link[1] not in unused]}
+
+
+def _spread(wanted: list[float], rows: int) -> list[float]:
+    """Row positions as near as possible to the wanted ones, at least one row apart and inside the figure."""
+    placed: list[float] = []
+    for want in wanted:
+        placed.append(max(want, placed[-1] + 1 if placed else 0))
+    limit = float(rows - 1)
+    for i in reversed(range(len(placed))):
+        placed[i] = min(placed[i], limit)
+        limit = placed[i] - 1
+    return placed
+
+
+def lineage_geometry(figure: typing.Any) -> dict[str, typing.Any]:
+    """Boxes as (x, y, width, height) in inches, one dict per column; ``elbow`` says which gaps have tidy trunks."""
+    cols, links = figure["columns"], figure["links"]
+    box_w, gap = (1.95, 0.525) if len(cols) == 3 else (2.7, 1.0)
+    width = len(cols) * box_w + (len(cols) - 1) * gap
+    letters = int(box_w * 11)
+    row_h = TALL_H if any(len(_wrap(n, letters)) > 1 for c in cols for n in c) else BOX_H
+    rows = max(map(len, cols))
+    at = [{name: i + (rows - len(cols[-1])) / 2 for i, name in enumerate(cols[-1])}]
+    elbow: list[bool] = []
+    for col in reversed(cols[:-1]):
+        ends = {n: [at[0][r] for left, r in links if left == n and r in at[0]] for n in col}
+        at.insert(0, dict(zip(col, _spread([sum(e) / len(e) for e in ends.values()], rows), strict=True)))
+        # Lines share a trunk only where no two trunks can touch: one feeder per box, and no overlapping spans.
+        spans = [(min(*e, at[0][n]), max(*e, at[0][n])) for n, e in ends.items()]
+        single = sum(map(len, ends.values())) == len({r for e in ends.values() for r in e})
+        elbow.insert(0, single and all(a[1] < b[0] for a, b in zip(spans, spans[1:], strict=False)))
+    pitch = row_h + GAP_H
+    boxes = [{n: (i * (box_w + gap), HEADER_H + row * pitch, box_w, row_h) for n, row in col.items()}
+             for i, col in enumerate(at)]
+    return {"width": width, "height": HEADER_H + rows * pitch - GAP_H, "boxes": boxes, "elbow": elbow,
+            "letters": letters}
+
+
+def _render(doc: typing.Any, figure: typing.Any, kinds: dict[str, str], pages: dict[str, set[str]]) -> None:
+    number = next_figure()
+    base = number * 10000
+    g = lineage_geometry(figure)
+    loaded = len(figure["columns"]) - 1
+    ids = [{name: base + 1000 + 100 * c + i for i, name in enumerate(col)} for c, col in enumerate(g["boxes"])]
+    shapes: list[typing.Any] = []
+    for i, (left, right) in enumerate(figure["links"], 1):
+        for c in range(loaded):
+            if left not in g["boxes"][c] or right not in g["boxes"][c + 1]:
+                continue
+            x, y, w, h = g["boxes"][c][left]
+            x2, y2, _, h2 = g["boxes"][c + 1][right]
+            shapes.append(_dml_connector(
+                _emu(x + w), _emu(y + h / 2), _emu(x2), _emu(y2 + h2 / 2), color="7A879B",
+                route="elbow" if g["elbow"][c] else "straight", connector_id=base + 2000 + 1000 * c + i,
+                start_shape_id=ids[c][left], end_shape_id=ids[c + 1][right], start_idx="3", end_idx="1",
+            ))
+    for c, col in enumerate(g["boxes"]):
+        names = {kinds[n] for n in col}
+        title = "Loaded tables" if c == loaded else "Staging queries" if names == {"staging"} else (
+            "Sources" if names == {"source"} else "Sources and queries")
+        x, _, w, _ = next(iter(col.values()))
+        shapes.append(_dml_header_label(_emu(x), 0, _emu(w), _emu(0.22), title, C.PACIFIC))
+        for name, (x, y, w, h) in col.items():
+            fill, border = TINT[kinds[name]]
+            text = [{"text": t, "sz": 18, "bold": True, "color": C.CHARCOAL} for t in _wrap(name, g["letters"])]
+            if c == loaded:
+                used = len(pages.get(name, ()))
+                text.append({"text": f"on {plural(used, 'report page')}" if used else "on no report page",
+                             "sz": 15, "color": C.DGRAY})
+            shapes.append(_dml_shape(_emu(x), _emu(y), _emu(w), _emu(h), fill, text, border_color=border,
+                                     border_w="9525", shape_id=ids[c][name], shape_name=name))
+    what = "tables loaded through staging queries" if figure["staged"] else "tables loaded straight from their source"
+    part = f", part {figure['part']} of {figure['parts']}" if figure["parts"] > 1 else ""
+    _insert_diagram(doc, shapes, _emu(g["width"]), _emu(g["height"]),
+                    caption=f"Figure {number} \u2014 Data lineage: {what}{part}", keep_with_caption=True)
+
+
+def _listed(names: list[str]) -> str:
+    return ", ".join(names[:_LINEAGE_MAX_LISTED]) + (
+        f" and {len(names) - _LINEAGE_MAX_LISTED} more" if len(names) > _LINEAGE_MAX_LISTED else "")
+
+
+def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> None:
+    sm = summary.get("semantic_model") or {}
+    tables = [t for t in sm.get("tables") or [] if t.get("name")]
+    if not tables:
+        return
+    expressions = sm.get("expressions") or []
+    sources: dict[str, set[str]] = {}
+    for s in _scan_all_sources(expressions, tables):
+        server = s["server"] or ""
+        hint = "" if server in ("", "(auto-detect)") or "powerplatform" in server.lower() or (
+            "dataflow" in server.lower()) else "Fabric" if "fabric.microsoft.com" in server else server.split(".")[0]
+        label = f"{s['label']} ({hint})" if hint else s["label"]
+        sources.setdefault(label, set()).update(n.split(":", 1)[1] for n in s["table_names"])
+    staging = [e["name"] for e in expressions if e.get("result_type") == "Table"]
+    kinds = {**table_kinds(sm), **dict.fromkeys(staging, "staging"), **dict.fromkeys(sources, "source")}
+    order = list(ROLE_LABEL)
+    names = sorted((t["name"] for t in tables), key=lambda n: (order.index(kinds[n]), n.casefold(), n))
+    plan = plan_lineage(_lineage_links(expressions, tables, staging, sources), list(sources), staging, names)
+    pages = table_pages(summary.get("report") or {})
+    for figure in plan["figures"]:
+        _render(doc, figure, kinds, pages)
+    notes = []
+    if plan["figures"]:
+        shown = {kinds[n] for figure in plan["figures"] for col in figure["columns"] for n in col}
+        labels = {"source": "Source", "staging": "Staging query", **ROLE_LABEL}
+        _diagram_legend(doc, [(label, *TINT[kind]) for kind, label in labels.items() if kind in shown])
+        if plan["unfed"]:
+            notes.append(f"No source or staging query was detected for: {_listed(plan['unfed'])}.")
+    else:
+        notes.append("Data lineage: the Power Query code names no data source or staging query that feeds a table, "
+                     "so there is no lineage to draw.")
+    if plan["unused"]:
+        notes.append(f"Staging queries that no table uses: {_listed(plan['unused'])}.")
+    rest: dict[str, list[str]] = {}
+    for left, right in plan["rest"]:
+        rest.setdefault(left, []).append(right)
+    if rest:
+        notes.append("Further links: " + "; ".join(f"{a} \u2192 {_listed(b)}" for a, b in rest.items()) + ".")
+    for note in notes:
+        body(doc, note)

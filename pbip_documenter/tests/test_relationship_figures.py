@@ -1,4 +1,4 @@
-"""Relationship figures: every relationship once, nothing overlapping, the same result for the same model."""
+"""Relationship and lineage figures: every relationship once, nothing overlapping, the same result for the same model."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from docx import Document
 from docx.oxml.ns import qn
 
 from copiloter import PbipProject, build_project_summary
-from pbip_documenter.analysis import schema
+from pbip_documenter.analysis import lineage, schema
 from pbip_documenter.docx_render.diagrams import TINT, reset_diagram_state
 from pbip_documenter.services.document_service import build_doc
 from pbip_documenter.tests.helpers import SIZES, model_of_size
@@ -41,7 +41,7 @@ def test_every_relationship_is_drawn_once_or_counted(case: str) -> None:
     assert len(pairs) == len(set(pairs))
     drawn = sum(line["count"] for s in plan["stars"] for line in s["lines"])
     assert drawn + plan["left_out"] == len(summary["semantic_model"]["relationships"])
-    if case != "very-large":
+    if case in ("small", "medium", "contoso"):
         assert plan["left_out"] == 0
 
 
@@ -119,7 +119,9 @@ def test_the_overview_marks_who_filters_whom() -> None:
     schema.insert_star_schema(doc, _model(("Sales", "Date"), ("Returns", "Date"), ("Returns", "Reason")))
     rows = [[cell.text for cell in row.cells] for row in doc.tables[0].rows]
     assert rows == [["Filters from", "Returns", "Sales"], ["Date", "\u25cf", "\u25cf"], ["Reason", "\u25cf", ""]]
-    assert not schema.insert_star_schema(Document(), {}).startswith("Semantic")
+    empty = Document()
+    schema.insert_star_schema(empty, {})
+    assert "cannot be generated" in empty.paragraphs[-1].text
 
 
 def test_box_text_is_readable_on_its_fill() -> None:
@@ -135,5 +137,41 @@ def test_box_text_is_readable_on_its_fill() -> None:
 def test_figures_are_numbered_in_one_series() -> None:
     doc = build_doc(_summary("contoso"))
     numbers = [int(m.group(1)) for p in doc.paragraphs if (m := re.match(r"Figure (\d+) ", p.text))]
-    assert numbers == list(range(1, len(numbers) + 1)) and len(numbers) == 10
+    assert numbers == list(range(1, len(numbers) + 1)) and len(numbers) == 9  # 4 stars, 5 pages
     assert not any(s.get(qn("w:orient")) == "landscape" for s in doc.element.body.iter(qn("w:pgSz")))
+
+
+def _many_tables(count: int) -> tuple[list[tuple[str, str]], list[str], list[str], list[str]]:
+    sources, staging = ["SQL", "Files"], [f"stg{i}" for i in range(count // 3)]
+    tables = [f"T{i:02d}" for i in range(count)]
+    links = [(sources[i % 2], q) for i, q in enumerate(staging)]
+    links += [(staging[i], t) if i < len(staging) else (sources[i % 2], t) for i, t in enumerate(tables[:-1])]
+    return links, sources, staging, tables
+
+
+@pytest.mark.parametrize("count", [3, 12, 40, 90])
+def test_lineage_draws_every_link_and_keeps_boxes_apart(count: int) -> None:
+    links, sources, staging, tables = _many_tables(count)
+    plan = lineage.plan_lineage(links, sources, staging, tables)
+    assert {link for figure in plan["figures"] for link in figure["links"]} == set(links)
+    assert plan["rest"] == [] and plan["unused"] == [] and plan["unfed"] == [tables[-1]]
+    for figure in plan["figures"]:
+        g = lineage.lineage_geometry(figure)
+        assert g["width"] <= schema.CANVAS_W and g["height"] < 7.5 and all(g["elbow"])
+        for col in g["boxes"]:
+            tops = [(y, h) for _, y, _, h in col.values()]
+            assert all(a + h < b for (a, h), (b, _) in zip(tops, tops[1:], strict=False))
+            assert tops[0][0] >= lineage.HEADER_H and sum(tops[-1]) <= g["height"] + 1e-6
+
+
+def test_lineage_uses_straight_lines_where_trunks_would_run_together() -> None:
+    links = [("A", "X"), ("B", "X"), ("A", "Y"), ("B", "Y")]
+    [figure] = lineage.plan_lineage(links, ["A", "B"], [], ["X", "Y"])["figures"]
+    assert lineage.lineage_geometry(figure)["elbow"] == [False] and len(figure["links"]) == 4
+
+
+def test_a_query_that_feeds_another_query_is_drawn_left_of_it() -> None:
+    links = [("SQL", "raw"), ("raw", "clean"), ("clean", "Sales"), ("SQL", "Sales")]
+    plan = lineage.plan_lineage(links, ["SQL"], ["raw", "clean"], ["Sales"])
+    assert plan["figures"][0]["columns"] == [["raw"], ["clean"], ["Sales"]]
+    assert plan["rest"] == [("SQL", "raw"), ("SQL", "Sales")]

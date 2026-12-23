@@ -49,12 +49,21 @@ def model_of_size(count: int, seed: int = 73) -> dict[str, Any]:
     for fact in facts[1:]:
         pairs |= {(fact, dim) for dim in rng.sample(dims, max(2, round(0.12 * len(dims))))}
     pairs |= {(dims[i], dims[i + 3]) for i in range(min(10, len(dims) // 7))}  # a few snowflaked dimensions
+
+    def load(name: str) -> str:
+        if name in facts:
+            return f'#"stg {name}"'
+        return 'Sql.Database("warehouse", "sales")' if int(name[-3:]) % 3 else 'Excel.Workbook("masterdata.xlsx")'
+
     return {
         "project_name": f"Model {count}",
         "semantic_model": {
             "tables": [{"name": n, "columns": [{"name": "Key"}, {"name": "Amount"}],
                         "measures": [{"name": f"{n} total {j}", "expression": "1"} for j in range(5)]
-                        if n in facts else []} for n in facts + dims],
+                        if n in facts else [],
+                        "partitions": [{"m_expression": f"let Source = {load(n)} in Source"}]} for n in facts + dims],
+            "expressions": [{"name": f"stg {n}", "result_type": "Table",
+                             "expression": 'let Source = Sql.Database("warehouse", "sales") in Source'} for n in facts],
             "relationships": [{"from_table": a, "from_field": f"{b} Key", "to_table": b, "to_field": f"{b} Key",
                                "is_active": i % 9 != 4, "cross_filtering": "single"}
                               for i, (a, b) in enumerate(sorted(pairs))],

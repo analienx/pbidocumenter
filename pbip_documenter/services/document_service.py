@@ -12,7 +12,7 @@ from docx.shared import Cm, Emu, Pt
 
 from pbip_documenter.analysis.connectors import _detect_connectors, _scan_all_sources
 from pbip_documenter.analysis.dax import _dax_pattern, _transforms
-from pbip_documenter.analysis.lineage import insert_lineage_diagram
+from pbip_documenter.analysis.lineage import insert_lineage_diagram, table_pages
 from pbip_documenter.analysis.observations import generate_observations
 from pbip_documenter.analysis.registries import _DECO_VTS, _SLICER_VTS, storage_mode, table_role
 from pbip_documenter.analysis.schema import ROLE_LABEL, insert_star_schema, table_kinds
@@ -856,9 +856,7 @@ def build_doc(
         doc,
         "Content below was inferred from PBIP metadata. Items marked [SUGGESTED] in pink should be reviewed and confirmed by the business owner.",
     )
-    if LOCAL_ONLY:
-        callout(doc, "External Jira / Power BI enrichments are disabled in local-only mode.")
-    elif augmentation and augmentation.warning:
+    if augmentation and augmentation.warning:
         callout(doc, augmentation.warning)
     h2(doc, "1.1 Purpose")
     if augmentation and augmentation.requirement:
@@ -1002,7 +1000,6 @@ def build_doc(
             doc, "Technical narrative may include cache-backed generated context and must be reviewed before approval."
         )
     insert_lineage_diagram(doc, summary)
-    page_break(doc)
 
     h2(doc, "3.1 Semantic model overview")
     total_cols = sum(len(t.get("columns", [])) for t in tables)
@@ -1020,14 +1017,14 @@ def build_doc(
     )
     if _schema_has_relationship_diagrams(summary):
         h3(doc, "Semantic model relationship diagrams").paragraph_format.keep_with_next = True
-    pattern = insert_star_schema(doc, summary)
+    insert_star_schema(doc, summary)
     body(
         doc,
         (
             f'Model: "{sm.get("display_name", report_name)}". {rpt.get("dataset_mode", "Import")} mode, '
             f"compatibility level {compatibility_level}. "
             f"{len(tables)} tables \u00b7 {total_cols} columns \u00b7 {total_meas} measures \u00b7 "
-            f"{len(rels)} relationships. Pattern: {pattern}."
+            f"{len(rels)} relationships."
         ),
     )
     if mode == "full":
@@ -1035,7 +1032,7 @@ def build_doc(
 
     h3(doc, "3.1.1 Table inventory")
     trows: list[typing.Any] = []
-    kinds = table_kinds(sm)
+    kinds, on_pages = table_kinds(sm), table_pages(rpt)
     for t in tables:
         n = t.get("name") or "?"
         role = table_role(n)
@@ -1048,18 +1045,18 @@ def build_doc(
                 storage_mode(t),
                 str(len(t.get("columns", []))),
                 str(len(t.get("measures", []))),
+                str(len(on_pages.get(n, ()))),
                 "Yes" if t.get("is_hidden") else "",
                 t.get("data_category", ""),
             ]
         )
     data_table(
         doc,
-        ["Table", "Role", "Storage Mode", "Columns", "Measures", "Hidden", "Data Category"],
+        ["Table", "Role", "Storage Mode", "Columns", "Measures", "Report Pages", "Hidden", "Data Category"],
         trows,
-        [3400, 1400, 1200, 1000, 1000, 900, 1134],
+        [2900, 1250, 1200, 850, 850, 1100, 750, 1134],
         compact=True,
         repeat_header=True,
-        title="Table inventory",
     )
     if mode == "full":
         h3(doc, "3.1.2 Column detail")
@@ -1105,7 +1102,6 @@ def build_doc(
         [400, 1800, 1500, 1800, 1500, 900, 800],
         compact=True,
         repeat_header=True,
-        title="Relationships",
     )
     if mode == "full":
         _render_relationship_details(doc, rels)
@@ -1144,7 +1140,6 @@ def build_doc(
         [2600, 1400, 800, 800, 4434],
         compact=True,
         repeat_header=True,
-        title="Query inventory",
     )
     if mode == "full":
         _section_break_after_table(doc, len(qrows))
@@ -1200,7 +1195,6 @@ def build_doc(
         [400, 2800, 2200, 1600, 3034],
         compact=True,
         repeat_header=True,
-        title="Measures",
     )
     if mode == "full":
         _section_break_after_table(doc, len(mrows))
@@ -1238,7 +1232,6 @@ def build_doc(
         [2400, 1400, 800, 800, 1000, 1000],
         compact=True,
         repeat_header=True,
-        title="Report structure",
     )
 
     # Build lookup maps for action resolution
