@@ -42,14 +42,16 @@ def _resolve_reports_dir(cli_arg: str | None = None) -> typing.Any:
     """Resolve the reports directory from (in priority order):
     1. CLI argument / explicit path passed in
     2. PBIP_REPORTS env variable
-    3. ./Reports/ sibling folder next to the script
+    3. ./Reports in the working folder, else the one beside the script or executable
     """
     if cli_arg:
         return Path(cli_arg).expanduser().resolve()
     env = os.environ.get("PBIP_REPORTS", "").strip()
     if env:
         return Path(env).expanduser().resolve()
-    return SCRIPT_DIR / "Reports"
+    here, beside = Path.cwd() / "Reports", SCRIPT_DIR / "Reports"
+    # For an installed package "beside the script" is site-packages, where nobody keeps reports.
+    return beside if beside.is_dir() and not here.is_dir() else here
 
 
 REPORTS_DIR = _resolve_reports_dir()  # default; overridden by main() after arg parse
@@ -945,37 +947,81 @@ class PbipProject:
         """Walk the project directory and locate PBIP/PBIR artifacts."""
 
         # ── Layout B: this folder itself IS a .Report ──────────────────────
-        if self.project_dir.name.endswith(".Report") and (self.project_dir / ".platform").exists():
+        if self.project_dir.name.endswith(".Report") and any(
+            (self.project_dir / marker).exists() for marker in (".platform", "definition.pbir")
+        ):
             self.report_dir = self.project_dir
             self._detect_report_format()
             self.warnings.append("Standalone .Report folder (no .pbip wrapper)")
+            # Fabric Git folders keep the model beside the report, with no .pbip to tie them together.
+            self.semantic_model_dir = self._linked_model(self.project_dir.parent)
             return
 
         # ── Layout A: full PBIP/PBIR project ──────────────────────────────
         # .pbip file
-        pbip_files = list(self.project_dir.glob("*.pbip"))
+        pbip_files = sorted(self.project_dir.glob("*.pbip"))
         if pbip_files:
             self.pbip_file = pbip_files[0]
-            self.pbip_data = safe_read_json(self.pbip_file)
+            data = safe_read_json(self.pbip_file)
+            self.pbip_data = data if isinstance(data, dict) else None
             if not self.pbip_data:
                 self.warnings.append(f"Could not parse {self.pbip_file.name}")
         else:
             self.warnings.append("No .pbip file found")
 
         # .Report folder
-        report_dirs = [d for d in self.project_dir.iterdir() if d.is_dir() and d.name.endswith(".Report")]
+        report_dirs = sorted(d for d in self.project_dir.iterdir() if d.is_dir() and d.name.endswith(".Report"))
         if report_dirs:
-            self.report_dir = report_dirs[0]
+            named = self._report_named_in_pbip()
+            self.report_dir = next((d for d in report_dirs if d.name == named), report_dirs[0])
             self._detect_report_format()
+            others = [d.name for d in report_dirs if d != self.report_dir]
+            if others:
+                self.warnings.append(
+                    f"Only {self.report_dir.name} is documented; this folder also holds {', '.join(others)}. "
+                    "Pass a .Report folder to document that report"
+                )
         else:
             self.warnings.append("No .Report folder found")
 
         # .SemanticModel folder
-        sm_dirs = [d for d in self.project_dir.iterdir() if d.is_dir() and d.name.endswith(".SemanticModel")]
+        sm_dirs = sorted(d for d in self.project_dir.iterdir() if d.is_dir() and d.name.endswith(".SemanticModel"))
         if sm_dirs:
-            self.semantic_model_dir = sm_dirs[0]
+            # With several models in one folder, the report says which one is its own.
+            linked = self._linked_model(self.project_dir) if len(sm_dirs) > 1 else None
+            self.semantic_model_dir = linked or sm_dirs[0]
         else:
             self.warnings.append("No .SemanticModel folder found")
+
+    def _report_named_in_pbip(self: typing.Any) -> str | None:
+        """Folder name of the report the .pbip file points at."""
+        artifacts = (self.pbip_data or {}).get("artifacts")
+        for artifact in artifacts if isinstance(artifacts, list) else []:
+            report = artifact.get("report") if isinstance(artifact, dict) else None
+            path = report.get("path") if isinstance(report, dict) else None
+            if isinstance(path, str) and path:
+                return Path(path.replace("\\", "/")).name
+        return None
+
+    def _linked_model(self: typing.Any, inside: Path) -> Path | None:
+        """The local .SemanticModel folder that definition.pbir references, only if it lies directly in ``inside``.
+
+        The reference comes from the project file, so it must not be able to point the reader anywhere else on disk.
+        """
+        data = safe_read_json(self.pbir_file) if self.pbir_file else None
+        reference = data.get("datasetReference") if isinstance(data, dict) else None
+        by_path = reference.get("byPath") if isinstance(reference, dict) else None
+        path = by_path.get("path") if isinstance(by_path, dict) else None
+        if not isinstance(path, str) or not path:
+            return None  # a live connection has no local model
+        try:
+            target = (self.report_dir / path.replace("\\", "/")).resolve()
+        except (OSError, ValueError):  # not a path this system can express
+            return None
+        if target.name.endswith(".SemanticModel") and target.parent == inside.resolve() and target.is_dir():
+            return inside / target.name
+        self.warnings.append(f"The report's semantic model was not found at {path}; its tables and measures are missing")
+        return None
 
     def _detect_report_format(self: typing.Any) -> typing.Any:
         """Determine whether the .Report uses PBIR (per-file) or legacy (monolithic) format.

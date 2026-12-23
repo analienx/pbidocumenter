@@ -1,4 +1,4 @@
-# CLI reference — agent-first initial release
+# CLI reference
 
 [← Product](../README.md) · [AI-agent workflow](AGENT_WORKFLOW.md) · [Actual Word output](EXAMPLES.md)
 
@@ -12,7 +12,7 @@ Install the current source:
 
 `pipx` is not present on a stock Windows install: `python -m pip install --user pipx`, then `python -m pipx ensurepath`, then reopen the terminal. A plain `pip install` of the same URL works as well, and the release page carries a standalone Windows zip that needs no Python.
 
-Run the four core commands:
+The four commands (`generate` is shown as a preview, then for real):
 
     pbip-documenter inspect "./MyReport" --details --json
     pbip-documenter validate "./MyReport" --strict --json
@@ -33,7 +33,7 @@ Run the four core commands:
 
 ### Where the projects live
 
-Pass one project folder, or a folder that holds project folders. With no path at all, the command looks for a `Reports` folder beside the working directory:
+Pass one project folder, or a folder that holds project folders. With no path at all, the command uses the `Reports` folder in the working directory (for the Windows executable, else the one beside it), or the folder named in the `PBIP_REPORTS` environment variable:
 
     Reports/
       Contoso Retail/                      one project
@@ -43,9 +43,9 @@ Pass one project folder, or a folder that holds project folders. With no path at
       Sales EMEA/                          another project
     Exported Documents/                    created for you, one folder per project
 
-A folder counts as **one project** when it carries its own `.pbip` file, or when it is itself a `.Report` folder (a report exported without its `.pbip` wrapper). Anything else is treated as a container: the folders inside it are searched, up to three levels deep, so `Reports/2026/Sales EMEA/Sales EMEA.pbip` is found. The first level that contains projects wins, every project found is documented, and folders that are not projects are reported as skipped rather than silently ignored.
+A folder counts as **one project** when it carries its own `.pbip` file, or when it is itself a `.Report` folder (a report exported without its `.pbip` wrapper). Anything else is treated as a container: the folders inside it are searched, up to three levels deep, so `Reports/2026/Sales EMEA/Sales EMEA.pbip` is found. Projects at different levels are all found, a project folder is not searched further, and folders that are not projects are reported as skipped (`FOLDER_SKIPPED`, info) rather than silently ignored. A folder whose name starts with a dot is not searched. Two projects with the same folder name would share an output folder, so the run is refused with `DUPLICATE_OUTPUT` and both paths.
 
-A loose `.Report` or `.SemanticModel` folder sitting beside your projects does not turn the whole folder into one project; it is documented as a project in its own right.
+A loose `.Report` folder sitting beside your projects does not turn the whole folder into one project; it is documented as a project in its own right. That is also how a **Fabric Git folder** works, where `X.Report` lies beside `X.SemanticModel` with no `.pbip`: every report is documented together with the model its `definition.pbir` references, if that model is in the same folder. A reference that cannot be followed is reported, and a `.SemanticModel` folder that no report uses is listed as skipped. When one `.pbip` folder holds several reports, the one the `.pbip` names is documented and the others are named in a note.
 
 When an explicit single output filename is supplied, exactly one project must be selected. Without an explicit output, documents go under the working directory's **Exported Documents / ProjectName** tree.
 
@@ -72,7 +72,7 @@ Inspect `planned_outputs`, `projects[].diagnostics` and `source_sha256`. A succe
     pbip-documenter generate "./Portfolio" --strict --mode full --output-dir "./Generated" --dry-run --json
     pbip-documenter generate "./Portfolio" --strict --mode full --output-dir "./Generated" --manifest --no-overwrite --json
 
-Each project gets its own directory, document and optional manifest. Any source-validation error prevents all generation from starting. Later runtime failure can leave preceding successful documents: always inspect `outputs`, `artifacts` and `exit_code` before retrying.
+Each project gets its own directory, document and optional manifest. Any source-validation error prevents all generation from starting. Later runtime failure can leave preceding successful documents: they are listed in `outputs` and `artifacts` even when `exit_code` is not 0, so inspect those before retrying. The historical command (and the double-clicked executable) instead carries on past a project that cannot be documented, names it at the end and exits with the code of the first failure.
 
 Explicit templates must be valid Word DOCX archives; unsupported logo file extensions and invalid output extensions are rejected early. The historical command remains compatible.
 
@@ -155,7 +155,7 @@ The optional --details includes table and page names, but never exports raw DAX 
 
 The [GitHub CI](../.github/workflows/ci.yml) verifies installed-package CLI commands on Linux and Windows. Existing acceptance also tests DOCX shape/connector integrity and actual PDF rendering. These tests validate the fictional public Contoso example, not arbitrary private projects.
 
-**Release boundary:** This initial CLI work does not imply that PyPI has been published. Protected tagged publication remains tracked by [issue #31](https://github.com/analienx/pbidocumenter/issues/31).
+**Distribution:** releases are published on GitHub only, after CI has passed for the tagged commit. The project is not on PyPI.
 
 ## Living documentation: version continuity
 
@@ -191,13 +191,13 @@ Run the same `generate` command for every release. Fill in the owner fields in W
 | `PREDECESSOR_OPEN` | warning | The previous document is open in Word; edits not yet saved are not carried. Save, then rerun. |
 | `PREDECESSOR_CHANGED` | error, 3 | The previous document was saved during generation. Close Word and retry. |
 | `PREDECESSOR_AMBIGUOUS`, `PREDECESSOR_TRACKED_CHANGES`, `PREDECESSOR_UNREADABLE` | error, 2 | See the hint in the result; pass `--previous` or `--fresh`, accept tracked changes, or re-save in Word. |
-| `GENERATION_FAILED` | error, 5 | Generation stopped; nothing was published and the previous document is untouched. The message carries the reason; a failure to embed the continuity data says so in the message (the historical command prints it as `STAMP_FAILED`, exit 5). |
+| `GENERATION_FAILED`, `STAMP_FAILED` | error, 5 | This project's document could not be built, or its continuity data could not be embedded. Nothing was published for it and the previous document is untouched. |
 | `UNEXPECTED_ERROR` | error, 5 | An unforeseen failure, reported with its type and a short message instead of a traceback. |
 
 | Option | Behaviour |
 | :--- | :--- |
 | `--previous PATH` | Continue from this document (it must belong to the same report) |
-| `--fresh` | Ignore any previous document and start at 1.0 |
+| `--fresh` | Ignore any previous document and start at 1.0 (not together with `--previous`) |
 | `--force` | Generate the next version even if source and settings are unchanged |
 | `--document-version V` | Use an explicit `major.minor` version greater than the previous one |
 

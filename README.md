@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/analienx/pbidocumenter/releases/latest"><strong>Latest release: 6.1.1</strong></a> ·
+  <a href="https://github.com/analienx/pbidocumenter/releases/latest"><strong>Latest release: 6.1.2</strong></a> ·
   6.x brings living documentation that keeps every owner-maintained field across regenerations,
   your own header logo and Word template, a whole folder of projects in one command,
   and redesigned terminal output ·
@@ -111,11 +111,11 @@ Reports/                      <- the default location, beside where you run the 
 Exported Documents/           <- created for you; one folder of Word files per project
 ```
 
-A folder is treated as **one project** when it holds its own `.pbip` (or is itself a `.Report`); otherwise the folders inside it are searched, up to three levels deep, and every project found is documented. Folders that are not projects are listed as skipped.
+A folder is treated as **one project** when it holds its own `.pbip` (or is itself a `.Report`); otherwise the folders inside it are searched, up to three levels deep, and every project found is documented. Folders that are not projects are listed as skipped, and a folder whose name starts with a dot is not searched. A **Fabric Git folder** (`X.Report` beside `X.SemanticModel`, no `.pbip`) works too: each report is documented together with the model it references.
 
 **Next release?** Run the same command again. Owner-maintained Word content (owners, purpose, scope, refresh schedule, support details) is carried into the next document version, technical sections are regenerated from the PBIP, and anything that may need the owner's attention is marked with a `[REVIEW: ...]` line. The previous document is never modified, and an edited document is never overwritten. See [Living documentation](docs/CLI.md#living-documentation-version-continuity).
 
-**No Python on the machine?** Download [`pbip-documenter-6.1.1-windows.zip`](https://github.com/analienx/pbidocumenter/releases/latest) from the latest release (a zip, because browsers and mail gateways block a bare `.exe`). Right-click the zip, Properties, tick **Unblock**, extract it, put your PBIP project folder into `Reports` and double-click `pbip_documenter.exe`. The build is not code-signed, so Windows will say the publisher is unknown.
+**No Python on the machine?** Download [`pbip-documenter-6.1.2-windows.zip`](https://github.com/analienx/pbidocumenter/releases/latest) from the latest release (a zip, because browsers and mail gateways block a bare `.exe`). Right-click the zip, Properties, tick **Unblock**, extract it, put your PBIP project folder into `Reports` and double-click `pbip_documenter.exe`. The build is not code-signed, so Windows will say the publisher is unknown.
 
 **Your own branding?** Save a `logo.png` in your working folder (or pass `--logo mark.png`) and it goes into the page header of every page; `--template` takes your own Word template. Without either, documents use the built-in template and mark that ship inside the package.
 

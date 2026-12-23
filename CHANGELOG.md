@@ -1,5 +1,17 @@
 # Changelog
 
+## 6.1.2 — 2026-12-23
+
+- **Running without a path works for `pip` and `pipx` installs.** The command looked for `Reports` beside its own files, in `site-packages`, instead of in the working folder as documented. The working folder now comes first; the folder beside the executable is still used when the working folder has none.
+- **The double-clicked Windows build keeps its window open.** The window closed the moment the run ended, taking the result, and any error, with it. It now waits for a key (at most five minutes, so an unattended run still ends). A run from a terminal, a script or the full-mode helper is unchanged, and the helper works when started from another folder.
+- **Fabric Git folders are documented with their models.** Where `X.Report` lies beside `X.SemanticModel` without a `.pbip`, the report was documented without its tables, measures and relationships, and nothing said so. The report's own reference is now followed, only within the same folder; a reference that cannot be followed is reported; and a change in the model counts as a source change. When one `.pbip` folder holds several reports, the one the `.pbip` names is documented, not the first found, and the others are named.
+- **Projects at different depths are all found.** A project directly in the folder used to hide the ones inside a grouping folder beside it.
+- **One bad project no longer stops the rest** in the historical command and the executable: the others are documented, the failed ones are named at the end, and the exit code is that of the first failure. In `generate --json`, a batch that fails midway now lists the documents it had already written, as the reference always promised.
+- **Clearer refusals.** The historical command prints the same `Next:` advice as the agent CLI and warns when the previous document is open in Word. Two projects with one name are refused with both paths, `--previous` together with `--fresh` is refused instead of ignoring one of them, `-o` must end in `.docx` in both commands, and an output folder that cannot be written says so. Skipped folders are listed by the agent CLI as well (`FOLDER_SKIPPED`, info).
+- **`--no-overwrite` works on drives without hard links** (exFAT sticks, some network shares), where the finished document was discarded with an unexplained error. On Linux and macOS, documents and manifests get normal file permissions instead of being readable by their owner only.
+- Copies named `... - Copy (2)` are recognised as the concise or full document they are.
+- **CI builds the Windows zip and runs it** on every change, both by the executable and by the full-mode helper; before, only `--version` was tried, at release time. A release also requires its own changelog section.
+
 ## 6.1.1 — 2026-12-08
 
 - **Documents written before continuity existed are told apart by their names.** 6.1.0 continued the document matching the mode being generated, but it read the mode from the embedded continuity data, which is exactly what an older document does not have. A first upgrade run therefore still stopped every project with `PREDECESSOR_AMBIGUOUS` when a concise and a full document shared a version. The generated file name is now read when the metadata cannot say (`..._full_v1.2`, `..._default`, and the `(2)` and `- Copy` names Windows and OneDrive leave behind), so a batch upgrades in one command and keeps what the owner wrote. Genuinely indistinguishable documents are still refused, and `--previous` and `--fresh` still override.
