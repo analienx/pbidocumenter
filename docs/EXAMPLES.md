@@ -40,9 +40,9 @@ The **full** mode provides deeper formulas and technical inventories; the **conc
 
 ## 04 / Handover-ready structure
 
-| Navigation and document hierarchy | Model overview and key counts |
+| Navigation and document hierarchy | Model properties and table inventory |
 | :--: | :--: |
-| [![Actual generated Word linked contents page](images/showcase/contents.jpg)](images/showcase/contents.jpg) | [![Source-derived semantic-model overview](images/showcase/semantic-model.jpg)](images/showcase/semantic-model.jpg) |
+| [![Actual generated Word linked contents page](images/showcase/contents.jpg)](images/showcase/contents.jpg) | [![Source-derived model properties and table inventory](images/showcase/semantic-model.jpg)](images/showcase/semantic-model.jpg) |
 
 The result also includes [categorized technical observations](images/showcase/technical-observations.jpg). Anything that requires business context—owner, operational SLA, user intent or classification—is left for confirmation rather than asserted as a source fact.
 
