@@ -1019,7 +1019,8 @@ class PbipProject:
         except (OSError, ValueError):  # not a path this system can express
             return None
         if target.name.endswith(".SemanticModel") and target.parent == inside.resolve() and target.is_dir():
-            return inside / target.name
+            found: Path = inside / target.name
+            return found
         self.warnings.append(f"The report's semantic model was not found at {path}; its tables and measures are missing")
         return None
 

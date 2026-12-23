@@ -119,13 +119,13 @@ def test_a_fabric_git_folder_documents_every_report_with_its_own_model(tmp_path:
         link(standalone_report(tmp_path, name), f"../{name}.SemanticModel")
     projects, skipped = find_projects(tmp_path)
     assert [p.name for p in projects] == ["Alpha.Report", "Beta.Report"] and skipped == []
-    assert [p.semantic_model_dir.name for p in projects] == ["Alpha.SemanticModel", "Beta.SemanticModel"]
+    assert [p.semantic_model_dir.name for p in projects if p.semantic_model_dir] == ["Alpha.SemanticModel", "Beta.SemanticModel"]
 
     alpha, beta = projects
     result, summary = validate_project(alpha)
     assert result["valid"] and [t["name"] for t in summary["semantic_model"]["tables"]] == ["AlphaFact"]
     before = source_fingerprint(alpha), source_fingerprint(beta)
-    table = alpha.semantic_model_dir / "definition" / "tables" / "Fact.tmdl"
+    table = tmp_path / "Alpha.SemanticModel" / "definition" / "tables" / "Fact.tmdl"
     table.write_text(table.read_text(encoding="utf-8") + "\tcolumn Amount\n", encoding="utf-8")
     assert source_fingerprint(alpha) != before[0], "a model change must count as a source change"
     assert source_fingerprint(beta) == before[1]
