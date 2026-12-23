@@ -11,7 +11,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from docx import Document
 
+from pbip_documenter.config import C
 from pbip_documenter.docx_render.template import DEFAULT_LOGO
 from pbip_documenter.tests.helpers import mini_project
 from pbip_documenter.tests.test_continuity import gen, only
@@ -139,6 +141,11 @@ def test_a_corrupt_logo_found_in_the_folder_is_refused_the_same_way(
     (Path.cwd() / "logo.png").write_bytes(b"corrupt")
     code, result = gen(capsys, project, tmp_path / "out")
     assert code == 2 and [d["code"] for d in result["diagnostics"]] == ["LOGO_INVALID"]
+
+
+def test_the_shipped_template_has_the_colours_of_the_document() -> None:
+    styles = Document(str(next(DEFAULT_LOGO.parent.glob("*.docx")))).styles
+    assert {str(styles[f"Heading {level}"].font.color.rgb) for level in (1, 2, 3)} == {C.PACIFIC}  # the contents title
 
 
 def test_the_shipped_placeholder_is_a_sharp_wordmark_without_a_background() -> None:
