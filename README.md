@@ -76,15 +76,15 @@ Open the complete example before installing anything. All three files were gener
 
 | Preview | Download the editable file |
 | :-- | :-- |
-| **[View the full 27-page specification (PDF)](docs/samples/Contoso-Retail-full.pdf)** | **[Full technical specification (.docx)](docs/samples/Contoso-Retail-full.docx)** |
-| [Browse all seven full-page screenshots](docs/EXAMPLES.md) | [Concise 18-page specification (.docx)](docs/samples/Contoso-Retail-concise.docx) |
+| **[View the full 24-page specification (PDF)](docs/samples/Contoso-Retail-full.pdf)** | **[Full technical specification (.docx)](docs/samples/Contoso-Retail-full.docx)** |
+| [Browse all seven full-page screenshots](docs/EXAMPLES.md) | [Concise 15-page specification (.docx)](docs/samples/Contoso-Retail-concise.docx) |
 
 | **Semantic-model relationships** | **Report-page layout and bindings** |
 | :--: | :--: |
 | [![Cropped detail from generated Word model-relationship page](docs/images/showcase/detail-lineage.jpg)](docs/images/showcase/model-lineage.jpg) | [![Cropped detail from generated Word report-page wireframe](docs/images/showcase/detail-wireframe.jpg)](docs/images/showcase/report-wireframe.jpg) |
 | *Native Word shapes and relationship connectors* | *Native Word shapes and PBIR-derived layout* |
 
-**These images are only GitHub previews.** The [actual DOCX](docs/samples/Contoso-Retail-full.docx) has native Word DrawingML diagrams. Its generated Contoso example contains **10 grouped diagrams, 264 native shape elements, 76 connector endpoint pairs and no diagram stored as a picture** (the one image in the file is the header logo). On every change, CI checks that the installed package still draws native shapes with connected endpoints and embeds no images.
+**These images are only GitHub previews.** The [actual DOCX](docs/samples/Contoso-Retail-full.docx) has native Word DrawingML diagrams. Its generated Contoso example contains **9 grouped diagrams, 109 native shape elements, 19 connector endpoint pairs and no diagram stored as a picture** (the one image in the file is the header logo). On every change, CI checks that the installed package still draws native shapes with connected endpoints and embeds no images.
 
 <sub>Source-based acceptance for this example: **12 tables · 55 measures · 19 relationships · 5 pages · 54 visuals**. Crops above come directly from the original generated document pages. [Source and screenshot evidence](docs/EXAMPLES.md#verified-against-the-original-pbip) · [File checksums](docs/samples/README.md).</sub>
 
