@@ -1,8 +1,8 @@
 {
   "fixture": "examples/contoso-retail",
   "fixture_git_tree": "83b9de165570af104829192330a8be9cac38c415",
-  "github_workflow_run": "51298843009",
-  "source_commit": "a53a86c8aef14c58ca5c5e065fb8e00e6b1fa7a8",
+  "github_workflow_run": "51299778135",
+  "source_commit": "3eea901bda2638bda393fb2da93b8e2042b6d3d8",
   "render_engine": "LibreOffice PDF from installed-wheel DOCX CI",
   "screenshot_truth": "Full pages: unmodified PDF renders; detail crops: original rendered page pixels; hero: decorative layout composed from real Word excerpts, not a Power BI Desktop screenshot.",
   "inventory": {
@@ -13,8 +13,8 @@
     "visuals_verified": 54
   },
   "pdf_sha256": {
-    "contoso-default.pdf": "999b448be4be86750418abeaf05456c5845d88ea1c425a9163c77edfd1aeab11",
-    "contoso-full.pdf": "bf10305f87b12f25dfc49b437fef7381c52c3c8e09f0c3193456d483bb3bd52f"
+    "contoso-default.pdf": "e027eef7eebccdc3f47adbd9ddedf1cafbade1a948006abb56ef600a76270161",
+    "contoso-full.pdf": "068bfb93c804c53928f066a6d2b7474906e716992771c3bfb8163361a8d97bc3"
   },
   "images": {
     "showcase/contents.jpg": {
@@ -94,19 +94,19 @@
     "docs/samples/Contoso-Retail-full.docx": {
       "mode": "full",
       "format": "docx",
-      "sha256": "5853533722e230c037047bbf653a188a7870790a5d845b2795e624ff867b3c5f",
-      "byte_size": 97265
+      "sha256": "eccdf2ae0674fc7c7d83a22e090194a434e7a822a2016558f1b6ee90ed3b22ac",
+      "byte_size": 97250
     },
     "docs/samples/Contoso-Retail-concise.docx": {
       "mode": "default",
       "format": "docx",
-      "sha256": "a3a4eadb90306f415d38e10a8f38a1253821bf28b439e21f1c122a15ab614f36",
-      "byte_size": 86093
+      "sha256": "c020e787bfda0580b70b7d672e8e9b302c5f95bec68cd1228c3389215f907cc4",
+      "byte_size": 86082
     },
     "docs/samples/Contoso-Retail-full.pdf": {
       "mode": "full",
       "format": "pdf",
-      "sha256": "bf10305f87b12f25dfc49b437fef7381c52c3c8e09f0c3193456d483bb3bd52f",
+      "sha256": "068bfb93c804c53928f066a6d2b7474906e716992771c3bfb8163361a8d97bc3",
       "byte_size": 896131
     }
   }
