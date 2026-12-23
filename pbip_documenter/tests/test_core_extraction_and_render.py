@@ -15,6 +15,7 @@ from pbip_documenter.analysis.registries import storage_mode, table_role
 from pbip_documenter.analysis.schema import insert_star_schema
 from pbip_documenter.docx_render import diagrams
 from pbip_documenter.docx_render.tables import _add_hyperlink
+from pbip_documenter.docx_render.template import ASSETS
 from pbip_documenter.docx_render.wireframe import insert_page_layout
 from pbip_documenter.services.document_service import build_doc
 
@@ -406,3 +407,19 @@ def test_previewers_that_size_columns_by_the_grid_see_the_intended_widths() -> N
     table = next(t for t in doc.tables if t.cell(0, 0).text == "Solution / Report Name")
     grid = [int(c.get(qn("w:w"))) for c in table._tbl.tblGrid.findall(qn("w:gridCol"))]
     assert grid == [3312, 6768]
+
+
+def test_the_stored_contents_list_names_and_links_the_real_headings() -> None:
+    """Only Word rebuilds the list; a PDF converter shows it as stored, once with the template's page numbers."""
+    [template] = ASSETS.glob("*.docx")
+    summary = {"semantic_model": LINEAGE_MODEL, "report": {"pages": []}, "project_name": "Sales"}
+    doc = build_doc(summary, "full", template_path=str(template))
+    entries = [p for p in doc.element.body.iter(qn("w:p")) if p.style in ("TOC1", "TOC2", "TOC3")]
+    listed = ["".join(t.text for t in p.iter(qn("w:t"))) for p in entries]
+    headings = [p for p in doc.paragraphs if p.style.name in ("Heading 1", "Heading 2")]
+    assert listed == [" ".join(p.text.split()) for p in headings] and "3.5 Data security" in listed
+    anchors = [link.get(qn("w:anchor")) for p in entries for link in p.iter(qn("w:hyperlink"))]
+    for heading, anchor in zip(headings, anchors, strict=True):
+        assert anchor in [m.get(qn("w:name")) for m in heading._p.iter(qn("w:bookmarkStart"))]
+    kinds = [c.get(qn("w:fldCharType")) for c in doc.element.body.iter(qn("w:fldChar"))]
+    assert kinds.count("begin") == kinds.count("end") == kinds.count("separate")

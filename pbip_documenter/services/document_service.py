@@ -49,6 +49,7 @@ from pbip_documenter.docx_render.template import (
     _set_header_ids,
     _update_template_header,
     mark_toc_dirty,
+    rebuild_contents,
 )
 from pbip_documenter.docx_render.typography import (
     _remove_unnecessary_breaks,
@@ -1833,4 +1834,5 @@ def build_doc(
         _set_header_ids(doc, continuity.field_text(doc, "doc.id"), continuity.field_text(doc, "doc.cmdb_id"))
     _remove_unnecessary_breaks(doc)
     bookmark_navigation_targets(doc)
+    rebuild_contents(doc)
     return doc
