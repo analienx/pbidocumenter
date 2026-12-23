@@ -2,14 +2,11 @@
 
 import os
 import typing
-from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 
 from docx import Document
-from docx.enum.section import WD_ORIENT, WD_SECTION
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
 from docx.shared import Cm, Emu, Pt
 
@@ -18,11 +15,11 @@ from pbip_documenter.analysis.dax import _dax_pattern, _transforms
 from pbip_documenter.analysis.lineage import insert_lineage_diagram
 from pbip_documenter.analysis.observations import generate_observations
 from pbip_documenter.analysis.registries import _DECO_VTS, _SLICER_VTS, storage_mode, table_role
-from pbip_documenter.analysis.schema import insert_star_schema
-from pbip_documenter.config import _SCHEMA_LANDSCAPE_MARGIN_CM, FONT, C
+from pbip_documenter.analysis.schema import ROLE_LABEL, insert_star_schema, table_kinds
+from pbip_documenter.config import FONT, C
 from pbip_documenter.continuity.fields import SCOPE_DEFAULT, SUPPORT_CUSTOM_DEFAULT
 from pbip_documenter.continuity.plan import Context
-from pbip_documenter.docx_render.diagrams import reset_diagram_state
+from pbip_documenter.docx_render.diagrams import next_figure, reset_diagram_state
 from pbip_documenter.docx_render.navigation import add_navigation, bookmark_navigation_targets
 from pbip_documenter.docx_render.pagination import (
     _BLOCK_BUFFER_IN,
@@ -67,110 +64,6 @@ from pbip_documenter.docx_render.typography import (
     suggested_bullet,
 )
 from pbip_documenter.docx_render.wireframe import insert_page_layout
-
-# LANDSCAPE / PORTRAIT SECTION HANDLING
-# Schema relationship diagrams are rendered on landscape pages to maximize width.
-# Landscape pages intentionally use a minimal header with only a page number.
-# The original first-section portrait header/footer references are restored
-# when returning from landscape. They must be read from the current Word document,
-# never cached in module state or borrowed from a previous document.
-
-def _clear_hdrftr(hdrftr: typing.Any) -> typing.Any:
-    for child in list(hdrftr._element):
-        hdrftr._element.remove(child)
-
-
-def _capture_hdrftr_refs(section: typing.Any) -> typing.Any:
-    refs: list[typing.Any] = []
-    sect_pr = section._sectPr
-    for tag in ("headerReference", "footerReference"):
-        for node in sect_pr.findall(qn(f"w:{tag}")):
-            refs.append(deepcopy(node))
-    return refs
-
-
-def _restore_hdrftr_refs(section: typing.Any, refs: typing.Any) -> typing.Any:
-    sect_pr = section._sectPr
-    for tag in ("headerReference", "footerReference"):
-        for node in list(sect_pr.findall(qn(f"w:{tag}"))):
-            sect_pr.remove(node)
-    # Re-use the original header/footer parts instead of cloning header XML.
-    # This keeps image/logo relationships valid and prevents broken-picture placeholders.
-    for ref in reversed(refs or []):
-        sect_pr.insert(0, deepcopy(ref))
-
-
-def _add_page_number(paragraph: typing.Any) -> typing.Any:
-    run = paragraph.add_run("Page ")
-    fld_begin = OxmlElement("w:fldChar")
-    fld_begin.set(qn("w:fldCharType"), "begin")
-    instr = OxmlElement("w:instrText")
-    instr.set(qn("xml:space"), "preserve")
-    instr.text = "PAGE"
-    fld_sep = OxmlElement("w:fldChar")
-    fld_sep.set(qn("w:fldCharType"), "separate")
-    fld_text = OxmlElement("w:t")
-    fld_text.text = "1"
-    fld_end = OxmlElement("w:fldChar")
-    fld_end.set(qn("w:fldCharType"), "end")
-    run._r.append(fld_begin)
-    run._r.append(instr)
-    run._r.append(fld_sep)
-    run._r.append(fld_text)
-    run._r.append(fld_end)
-    run.font.name = FONT
-    run.font.size = Pt(8)
-    run.font.color.rgb = C.rgb(C.DGRAY)
-
-
-def _set_landscape_page_number_header(section: typing.Any) -> typing.Any:
-    section.header.is_linked_to_previous = False
-    section.footer.is_linked_to_previous = False
-    _clear_hdrftr(section.header)
-    _clear_hdrftr(section.footer)
-    p = section.header.add_paragraph()
-    p.alignment = WD_ALIGN_PARAGRAPH.RIGHT
-    p.paragraph_format.space_before = Pt(0)
-    p.paragraph_format.space_after = Pt(0)
-    _add_page_number(p)
-
-
-def _set_section_landscape(section: typing.Any, margin_cm: typing.Any = _SCHEMA_LANDSCAPE_MARGIN_CM) -> typing.Any:
-    section.orientation = WD_ORIENT.LANDSCAPE
-    if section.page_width < section.page_height:
-        section.page_width, section.page_height = section.page_height, section.page_width
-    section.top_margin = Cm(margin_cm)
-    section.bottom_margin = Cm(margin_cm)
-    section.left_margin = Cm(margin_cm)
-    section.right_margin = Cm(margin_cm)
-    _set_landscape_page_number_header(section)
-    return section
-
-
-def _set_section_portrait(section: typing.Any, original_refs: typing.Any) -> typing.Any:
-    section.orientation = WD_ORIENT.PORTRAIT
-    if section.page_width > section.page_height:
-        section.page_width, section.page_height = section.page_height, section.page_width
-    section.top_margin = Cm(1.78)
-    section.left_margin = Cm(1.78)
-    section.right_margin = Cm(1.52)
-    section.bottom_margin = Cm(1.52)
-    # Unlink from previous section's header before restoring template refs,
-    # otherwise the new section inherits the landscape page-number-only header.
-    section.header.is_linked_to_previous = False
-    section.footer.is_linked_to_previous = False
-    _restore_hdrftr_refs(section, original_refs)
-    return section
-
-
-def _begin_schema_landscape_section(doc: typing.Any) -> typing.Any:
-    return _set_section_landscape(doc.add_section(WD_SECTION.NEW_PAGE))
-
-
-def _end_schema_portrait_section(doc: typing.Any) -> typing.Any:
-    # Derive original references from THIS document, not a prior build.
-    original_refs = _capture_hdrftr_refs(doc.sections[0])
-    return _set_section_portrait(doc.add_section(WD_SECTION.NEW_PAGE), original_refs)
 
 
 def _schema_has_relationship_diagrams(summary: typing.Any) -> typing.Any:
@@ -1104,9 +997,7 @@ def build_doc(
     callout(
         doc, f"Mode: {'Full' if mode == 'full' else 'Default (concise)'}. All statements derived from PBIP metadata."
     )
-    if LOCAL_ONLY:
-        callout(doc, "Running in local-only mode: cache-backed Jira and Power BI service augmentations are disabled.")
-    elif augmentation:
+    if augmentation:
         callout(
             doc, "Technical narrative may include cache-backed generated context and must be reviewed before approval."
         )
@@ -1119,30 +1010,17 @@ def build_doc(
     kpi_strip(
         doc,
         [
-            {"label": "Tables", "value": str(len(tables)), "color": C.PACIFIC},
-            {"label": "Columns", "value": str(total_cols), "color": C.PACIFIC},
-            {"label": "Measures", "value": str(total_meas), "color": C.RUBINE},
-            {"label": "Relationships", "value": str(len(rels)), "color": C.EVERGREEN},
-            {"label": "Pages", "value": str(len(pages)), "color": C.SKY},
-            {"label": "Visuals", "value": str(sum(len(p.get("visuals", [])) for p in pages)), "color": C.SKY},
+            {"label": "Tables", "value": str(len(tables))},
+            {"label": "Columns", "value": str(total_cols)},
+            {"label": "Measures", "value": str(total_meas)},
+            {"label": "Relationships", "value": str(len(rels))},
+            {"label": "Pages", "value": str(len(pages))},
+            {"label": "Visuals", "value": str(sum(len(p.get("visuals", [])) for p in pages))},
         ],
     )
     if _schema_has_relationship_diagrams(summary):
-        _begin_schema_landscape_section(doc)
-        # TWEAK: schema section heading style
-        # This is the section-level heading for the whole schema diagram group.
-        # The per-diagram title is drawn inside each DrawingML canvas in analysis/schema.py,
-        # which prevents title-only orphan pages.
-        # To adjust section heading size, change Pt(13) below. Keep >= 8 pt.
-        p_schema_h = h3(doc, "Semantic model relationship diagrams")
-        p_schema_h.paragraph_format.keep_with_next = True
-        for _r in p_schema_h.runs:
-            _r.font.size = Pt(13)
-            _r.font.bold = True
-        pattern = insert_star_schema(doc, summary)
-        _end_schema_portrait_section(doc)
-    else:
-        pattern = insert_star_schema(doc, summary)
+        h3(doc, "Semantic model relationship diagrams").paragraph_format.keep_with_next = True
+    pattern = insert_star_schema(doc, summary)
     body(
         doc,
         (
@@ -1157,12 +1035,16 @@ def build_doc(
 
     h3(doc, "3.1.1 Table inventory")
     trows: list[typing.Any] = []
+    kinds = table_kinds(sm)
     for t in tables:
         n = t.get("name") or "?"
+        role = table_role(n)
+        if role == "Other" and kinds.get(n) in ("fact", "dim"):  # the name says nothing, the relationships do
+            role = ROLE_LABEL[kinds[n]]
         trows.append(
             [
                 n,
-                table_role(n),
+                role,
                 storage_mode(t),
                 str(len(t.get("columns", []))),
                 str(len(t.get("measures", []))),
@@ -1381,7 +1263,6 @@ def build_doc(
     _page_h = usable_page_height_in(doc)
     _y = 0.0  # cursor: estimated inches consumed on the current page
 
-    fig_num = 3
     _prev_compact = False
     _COMPACT_VC = 4
 
@@ -1412,7 +1293,7 @@ def build_doc(
         # Dry-run gives exact canvas height using the real layout geometry —
         # a rough estimate would be too inaccurate for tall wireframes with
         # table rows (1.2–3.5") or multi-zone layouts.
-        wf_exact_emu = insert_page_layout(doc, pg, fig_num, dry_run=True)
+        wf_exact_emu = insert_page_layout(doc, pg, 0, dry_run=True)
         block_h = estimate_wireframe_block_h(wf_exact_emu)
 
         if should_page_break(_page_h - _y, block_h, _page_h):
@@ -1448,9 +1329,8 @@ def build_doc(
         p_h4 = h4(doc, "Wireframe")
         p_h4.paragraph_format.keep_with_next = True
         _y += _H4_IN
-        actual_wf_h = insert_page_layout(doc, pg, fig_num)
+        actual_wf_h = insert_page_layout(doc, pg, next_figure())
         _y += actual_wf_h / 914400 + _BLOCK_BUFFER_IN
-        fig_num += 1
 
         if slicers:
             frows: list[typing.Any] = []

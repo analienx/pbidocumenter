@@ -5,6 +5,7 @@ import typing
 from collections.abc import Iterator
 from pathlib import Path
 
+from docx import Document
 from docx.enum.table import WD_ALIGN_VERTICAL
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.image.image import Image as DocxImage
@@ -147,14 +148,26 @@ def _set_header_ids(doc: typing.Any, document_id: str, cmdb_id: str) -> None:
                 run.font.size = Pt(8)
 
 
+def _logo_placeholder(table: typing.Any) -> typing.Any:
+    """The header cell that says "ORG logo", if the template has one."""
+    return next((c for row in table.rows for c in _unique_cells(row)
+                 if "".join(c.text.split()).casefold() == "orglogo"), None)
+
+
+def shows_placeholder_logo(template: typing.Any, logo: typing.Any) -> bool:
+    """True when the document would carry the invented NewCo logo because the owner supplied none."""
+    if logo or not template or not Path(template).is_file():
+        return False
+    return any(_logo_placeholder(table) is not None for table in _header_tables(Document(str(template))))
+
+
 def _set_logo(doc: typing.Any, logo: typing.Any = None) -> None:
-    """Put a picture in the header's logo cell: the supplied logo, else the built-in mark over the "ORG logo" text.
+    """Put a picture in the header's logo cell: the supplied logo, else the NewCo placeholder over "ORG logo".
 
     A template that already carries its own logo (no placeholder text) is left alone unless a logo is supplied.
     """
     for table in _header_tables(doc):
-        placeholder = next((c for row in table.rows for c in _unique_cells(row)
-                            if "".join(c.text.split()).casefold() == "orglogo"), None)
+        placeholder = _logo_placeholder(table)
         picture = Path(logo) if logo else (DEFAULT_LOGO if placeholder is not None and DEFAULT_LOGO.is_file()
                                            else None)
         if picture is None:

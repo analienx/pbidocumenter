@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.2.0 — 2026-12-23
+
+- **A plain run is enough.** After an upgrade that changes what documents look like, the next run refreshes documents whose source did not change; `--force` is no longer needed for that. The owner's text is carried, nothing is marked for review, and the revision history says only the layout changed. A document that cannot be continued yet (tracked changes, an edited file at the `--output` path) stays as it is and the run still succeeds, with the reason (`LAYOUT_REFRESHED`, `LAYOUT_NOT_REFRESHED`, both info).
+- **Renaming a project folder keeps its document.** A report that finds no document under its folder's new name continues the one under the old name, when the report identifier and name match and exactly one folder qualifies; the run says so (`PREDECESSOR_MOVED`, info). `--previous` is no longer needed for that. A copy of a project that is run on its own looks the same as a renamed one: use `--fresh` for it.
+- **New relationship figures.** Every "focused" figure used to repeat the whole model around another table, so Contoso's 19 relationships became 76 crossing lines in unreadably small print. There is now an overview of which table filters which, and one figure per filtered table with the tables that filter it on either side, the joined columns named, inactive relationships dashed, and no crossing lines. Each relationship is drawn once. They stand on normal portrait pages, with the full page header, instead of separate landscape pages.
+- **Models without `Fact` and `Dim` names** get their tables' kinds from the relationships, in the figures and in the table inventory.
+- **A calmer document.** Tables use thin horizontal lines, the page header thin grey ones, key figures are plain numbers instead of coloured blocks, the contents list is tighter, and pink marks only what the owner still has to fill in. The lineage figure has light boxes with dark, larger text, and legends list only what is shown. Figures are numbered in one series (two different figures used to be called Figure 3) and have a description for screen readers. The note about "local-only mode" is gone from the document.
+- **The placeholder logo is a wordmark of NewCo, an invented company**, and a run that writes it into a document says so and how to replace it (`placeholder_logo` in the JSON result). A supplied logo or a template's own logo is used as before.
+
 ## 6.1.2 — 2026-12-23
 
 - **Running without a path works for `pip` and `pipx` installs.** The command looked for `Reports` beside its own files, in `site-packages`, instead of in the working folder as documented. The working folder now comes first; the folder beside the executable is still used when the working folder has none.

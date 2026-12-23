@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/analienx/pbidocumenter/releases/latest"><strong>Latest release: 6.1.2</strong></a> ·
+  <a href="https://github.com/analienx/pbidocumenter/releases/latest"><strong>Latest release: 6.2.0</strong></a> ·
   6.x brings living documentation that carries what you wrote yourself across regenerations,
   your own header logo and Word template, a whole folder of projects in one command,
   and redesigned terminal output ·
@@ -49,7 +49,7 @@ Point PBIP Documenter at a local **PBIP / PBIR / TMDL project**. It reads the se
 
 **Dynamic means generated from the PBIP source at runtime.** In the resulting Word document, diagrams are editable native shapes and connectors, not screenshot images. Each document is a snapshot of the source as it was, **not a live-synced connection** to Power BI; when the model or report changes you run the command again, and the next version carries your own content forward. [How DrawingML works](docs/ARCHITECTURE.md#native-word-diagrams--not-static-images).
 
-[See the real Microsoft Word before/after relationship-layout comparison](docs/SCHEMA_LAYOUT_QUALITY.md) — four simulated model sizes plus Contoso, with scored fallback and page-image evidence.
+Relationship figures scale with the model: an overview matrix, then one figure per filtered table. CI renders them for four invented models of 6 to 160 tables and for Contoso.
 
 ## Document confidently: preview, generate, verify
 
@@ -115,7 +115,7 @@ A folder is treated as **one project** when it holds its own `.pbip` (or is itse
 
 **Next release?** Run the same command again. Owner-maintained Word content (owners, purpose, scope, refresh schedule, support details) is carried into the next document version, technical sections are regenerated from the PBIP, and anything that may need the owner's attention is marked with a `[REVIEW: ...]` line. The previous document is never modified, and an edited document is never overwritten. See [Living documentation](docs/CLI.md#living-documentation-version-continuity).
 
-**No Python on the machine?** Download [`pbip-documenter-6.1.2-windows.zip`](https://github.com/analienx/pbidocumenter/releases/latest) from the latest release (a zip, because browsers and mail gateways block a bare `.exe`). Right-click the zip, Properties, tick **Unblock**, extract it, put your PBIP project folder into `Reports` and double-click `pbip_documenter.exe`. The build is not code-signed, so Windows will say the publisher is unknown.
+**No Python on the machine?** Download [`pbip-documenter-6.2.0-windows.zip`](https://github.com/analienx/pbidocumenter/releases/latest) from the latest release (a zip, because browsers and mail gateways block a bare `.exe`). Right-click the zip, Properties, tick **Unblock**, extract it, put your PBIP project folder into `Reports` and double-click `pbip_documenter.exe`. The build is not code-signed, so Windows will say the publisher is unknown.
 
 **Your own branding?** Save a `logo.png` in your working folder (or pass `--logo mark.png`) and it goes into the page header of every page; `--template` takes your own Word template. Without either, documents use the built-in template and mark that ship inside the package.
 

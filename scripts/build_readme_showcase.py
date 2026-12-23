@@ -24,15 +24,23 @@ EXPECTED = {
     "pages_verified": 5,
     "visuals_verified": 54,
 }
-PAGES = {
-    "contents.jpg": ("full", 1),
-    "semantic-model.jpg": ("full", 4),
-    "model-lineage.jpg": ("full", 5),
-    "power-query.jpg": ("full", 14),
-    "dax-measures.jpg": ("full", 18),
-    "report-wireframe.jpg": ("full", 21),
-    "technical-observations.jpg": ("full", 26),
+PAGES = {  # the first page after the contents list that shows this text
+    "contents.jpg": "Table of Contents",
+    "semantic-model.jpg": "Data lineage:",
+    "model-lineage.jpg": "Which table filters which",
+    "power-query.jpg": "Full M / Power Query code",
+    "dax-measures.jpg": "Full DAX code",
+    "report-wireframe.jpg": "Executive overview page layout",
+    "technical-observations.jpg": "3.6 Technical observations",
 }
+
+
+def find_page(pdf: Path, text: str) -> int:
+    with pymupdf.open(pdf) as document:
+        for number, page in enumerate(document, 1):
+            if text in " ".join(page.get_text().split()) and (number > 1 or text == "Table of Contents"):
+                return number
+    raise AssertionError(f"No page shows {text!r}")
 
 
 def digest(path: Path) -> str:
@@ -85,8 +93,10 @@ def main() -> None:
         pdf = evidence / f"contoso-{mode}.pdf"
         provenance["pdf_sha256"][pdf.name] = digest(pdf)
 
-    for name, (mode, page) in PAGES.items():
+    mode, found = "full", {}
+    for name, text in PAGES.items():
         path = images / name
+        page = found[name] = find_page(evidence / f"contoso-{mode}.pdf", text)
         render_pdf_page(evidence / f"contoso-{mode}.pdf", page).save(
             path, "JPEG", quality=84, subsampling=0, optimize=True, progressive=True
         )
@@ -105,9 +115,10 @@ def main() -> None:
                 if relative.startswith("showcase/") else
                 "Decorative layout composed from real generated Word-page crops"
             ),
-            "source_pdf_pages_1based": [5, 21] if relative.endswith(".png") else (
-                [5] if "lineage" in relative else [21]
-            ),
+            "source_pdf_pages_1based": [
+                found[name] for name, part in (("model-lineage.jpg", "lineage"), ("report-wireframe.jpg", "wireframe"))
+                if relative.endswith(".png") or part in relative
+            ],
             "sha256": digest(path),
         }
 

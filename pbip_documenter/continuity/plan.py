@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 import re
 import uuid
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -40,11 +41,18 @@ from pbip_documenter.continuity.fields import (
     shape_of,
 )
 from pbip_documenter.continuity.transfer import notice, transfer
+from pbip_documenter.docx_render.template import ASSETS
 
 _VERSION = re.compile(r"(\d+)\.(\d+)")
 _MAX_FILES, _MAX_BYTES = 200, 100 * 1024 * 1024
 _NO_ID = {"", "—", "(not found)"}
 GROUPS_VERSION = 2  # the rule below
+# The release whose documents last changed for an unchanged source. A document from an older one is refreshed on the
+# next plain run. Raise it when figures, tables or wording change; never above the package version.
+OUTPUT_CHANGED_IN = (6, 2, 0)
+# The built-in template counts as this one value whatever its bytes, so that restyling it is a release change
+# (above) and not a changed setting. It is the hash the 6.0 to 6.1 documents recorded for it.
+_BUILT_IN_TEMPLATE = "890fe306e1be59aee3be73e44ff5c2d1c8994bbf65b7b5ce80f8dc59497bc616"
 _REVISED_GROUPS = ("data_sources",)  # what changed in GROUPS_VERSION 2: older values of these cannot be compared
 _CONNECTOR = re.compile(r"\b([A-Z][A-Za-z0-9]*\.[A-Z][A-Za-z0-9]*)\s*\(\s*(\"[^\"\n]*\")?")
 _TRANSFORMS = {"Table", "List", "Text", "Number", "Date", "DateTime", "DateTimeZone", "Duration", "Record", "Value",
@@ -105,11 +113,18 @@ def compute_groups(summary: dict[str, Any]) -> dict[str, str]:
 
 
 def config_sha(mode: str, template: Path | None, logo: Path | None) -> str:
+    built_in = template is not None and template.resolve().parent == ASSETS
     return _digest({
         "mode": mode,
-        "template": file_sha256(template) if template and template.is_file() else None,
+        "template": _BUILT_IN_TEMPLATE if built_in else
+                    file_sha256(template) if template and template.is_file() else None,
         "logo": file_sha256(logo) if logo and logo.is_file() else None,
     })
+
+
+def _written_before_output_changed(meta: dict[str, Any]) -> bool:
+    numbers = re.findall(r"\d+", str(meta.get("generator_version") or ""))[:3]
+    return tuple(map(int, numbers)) < OUTPUT_CHANGED_IN
 
 
 def _version_tuple(text: str) -> tuple[int, int] | None:
@@ -239,6 +254,32 @@ def choose_head(candidates: list[Previous], mode: str | None = None) -> Previous
     return unique[0]
 
 
+def _moved_from(
+    search_dir: Path, identity: str, report_name: str, mode: str, others: Collection[str]
+) -> Previous | None:
+    """The report's document in a sibling output folder, for a project folder that was renamed since.
+
+    Only a certain match counts: the same report identifier and name, in exactly one folder that belongs to no
+    other project of this run. Anything less starts a new document, as before.
+    """
+    if not identity.startswith("report:") or not search_dir.parent.is_dir():
+        return None
+    skip = {name.casefold() for name in (search_dir.name, *others)}
+    matches: list[Previous] = []
+    for folder in sorted(search_dir.parent.iterdir()):
+        if folder.name.casefold() in skip or not folder.is_dir() or folder.is_symlink():
+            continue
+        if not any(folder.glob("*_DesignSpecification_*.docx")):
+            continue
+        try:
+            head = choose_head([c for c in _candidates(folder, identity, None, report_name) if c.meta], mode)
+        except ContinuityError:
+            return None
+        if head and _row_text(head.doc, "Solution / Report Name").casefold() == report_name.casefold():
+            matches.append(head)
+    return matches[0] if len(matches) == 1 else None
+
+
 @dataclass
 class Decision:
     key: str
@@ -259,6 +300,7 @@ class Inherit:
     extras: list[Extra] = field(default_factory=list)
     not_carried: int = 0
     not_located: list[str] = field(default_factory=list)
+    refresh: bool = False  # the source is unchanged; only the generator is newer
 
 
 def _as_written(now: str, stored: Any) -> bool:
@@ -385,6 +427,7 @@ class Plan:
     mode: str = "default"
     previous: Previous | None = None
     inherit: Inherit | None = None
+    held: str | None = None  # why an up-to-date document was not given the current layout
 
     def context(self) -> Context:
         return Context(self.version, self.inherit, self.mode)
@@ -446,7 +489,7 @@ def _bump(version: str) -> str:
 def make_plan(
     *, project_name: str, summary: dict[str, Any], source_sha256: str, mode: str, template: Path | None,
     logo: Path | None, search_dir: Path, explicit_output: Path | None, previous: Path | None, fresh: bool,
-    force: bool, document_version: str | None,
+    force: bool, document_version: str | None, no_overwrite: bool = False, others: Collection[str] = (),
 ) -> Plan:
     report = summary.get("report") or {}
     logical = report.get("logical_id") if valid_id(report.get("logical_id")) else None
@@ -473,6 +516,8 @@ def make_plan(
                                       "The previous document belongs to a different report", previous.name)
         else:
             chosen = choose_head(_candidates(search_dir, identity, logical, report_name), mode)
+            if chosen is None and explicit_output is None:
+                chosen = _moved_from(search_dir, identity, report_name, mode, others)
     if document_version is not None:
         wanted = _version_tuple(document_version)
         if wanted is None:
@@ -493,15 +538,43 @@ def make_plan(
     plan.previous = chosen
     meta = chosen.meta
     wanted_elsewhere = explicit_output is not None and explicit_output.resolve() != chosen.path.resolve()
-    if (meta and not force and document_version is None and meta["source_sha256"] == source_sha256
-            and meta["config_sha256"] == config and not wanted_elsewhere):
+    unchanged = bool(meta and not force and document_version is None and meta["source_sha256"] == source_sha256
+                     and meta["config_sha256"] == config and not wanted_elsewhere)
+    refresh = unchanged and meta is not None and _written_before_output_changed(meta)
+    extra = {"doc.cmdb_id": tuple(re.escape(v) for v in (logical, "—", "(not found)") if v)}
+    if refresh:
+        # Nobody asked for this new version, so whatever stands in its way leaves the document as it is
+        # instead of failing a run that has nothing else to do.
+        if output.exists() and (no_overwrite or check_replaceable(output, no_overwrite=False)):
+            plan.held = "the existing document was edited or must not be replaced"
+        else:
+            try:
+                plan.inherit = inherit_from(chosen, groups, extra)
+                plan.inherit.refresh = True
+            except ContinuityError as error:
+                plan.held = error.message
+    if unchanged and plan.inherit is None:
         plan.status, plan.version = "current", chosen.version
         plan.output = chosen.path
         return plan
-    extra = {"doc.cmdb_id": tuple(re.escape(v) for v in (logical, "—", "(not found)") if v)}
-    plan.inherit = inherit_from(chosen, groups, extra)
+    if plan.inherit is None:
+        plan.inherit = inherit_from(chosen, groups, extra)
     plan.status = "continue"
     return plan
+
+
+def plan_notes(plan: Plan) -> list[tuple[str, str]]:
+    """(code, message) for what a plain run decided by itself; both commands print these."""
+    notes: list[tuple[str, str]] = []
+    if plan.previous and plan.previous.path.parent != plan.output.parent:
+        folder = plan.previous.path.parent.name
+        notes.append(("PREDECESSOR_MOVED", f"Continuing this report's document from the folder '{folder}'"))
+    if plan.held:
+        notes.append(("LAYOUT_NOT_REFRESHED", f"The document keeps its older layout: {plan.held}"))
+    elif plan.inherit and plan.inherit.refresh:
+        notes.append(("LAYOUT_REFRESHED", "The source is unchanged; this version brings the document to the "
+                      f"layout of PBIP Documenter {VERSION}"))
+    return notes
 
 
 def open_in_word(path: Path) -> bool:
@@ -555,7 +628,9 @@ class Context:
         today = datetime.now().strftime("%Y-%m-%d")
         if self.inherit is None:
             return [[self.version, today, "[Document Owner]", "Initial version"], ["", "", "", ""]]
-        change = f"Regenerated from PBIP source (derived from version {self.inherit.source_version})"
+        what = f"Layout updated by PBIP Documenter {VERSION}, source unchanged" if self.inherit.refresh else (
+            "Regenerated from PBIP source")
+        change = f"{what} (derived from version {self.inherit.source_version})"
         return [*self.inherit.history, [self.version, today, "[Document Owner]", change], ["", "", "", ""]]
 
     def mark_summary(self, doc: Any) -> None:

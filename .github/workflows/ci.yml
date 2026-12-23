@@ -101,6 +101,27 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  relationship-figures:
+    name: Relationship figures / four model sizes and Contoso
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install headless Word renderer
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends libreoffice-writer fonts-liberation2
+      - run: python -m pip install -e . "pymupdf>=1.24,<2"
+      - run: python scripts/ci_relationship_figures.py --out-dir relationship-figures
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: relationship-figures
+          path: relationship-figures
+          retention-days: 7
+
   docx-render-acceptance:
     needs: package
     runs-on: ubuntu-latest

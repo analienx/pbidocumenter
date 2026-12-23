@@ -31,7 +31,14 @@ from pbip_documenter.cli_validation import (
     validate_project,
 )
 from pbip_documenter.config import VERSION
-from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan, open_in_word
+from pbip_documenter.continuity.plan import (
+    ContinuityError,
+    Plan,
+    check_replaceable,
+    make_plan,
+    open_in_word,
+    plan_notes,
+)
 from pbip_documenter.discovery import find_projects, same_output_folder
 from pbip_documenter.ui import Console, plural, review_block
 
@@ -85,7 +92,7 @@ def _parser() -> argparse.ArgumentParser:
             lineage.add_argument("--previous", type=Path, help="Previous generated DOCX to carry owner content from")
             lineage.add_argument("--fresh", action="store_true",
                                  help="Ignore any previous document; generate version 1.0")
-            p.add_argument("--force", action="store_true", help="Regenerate even if source and settings are unchanged")
+            p.add_argument("--force", action="store_true", help="Write a new version even when nothing changed")
             p.add_argument("--document-version", help="Explicit document version, for example 2.0")
         elif command == "inspect":
             p.add_argument("--details", action="store_true", help="Show model table and report page names (no source code)")
@@ -224,6 +231,10 @@ def _format(payload: dict[str, Any], *, json_output: bool) -> None:
         con.line()
     for finding in payload.get("diagnostics", []):
         _diagnostic_lines(con, finding, 2)
+    if payload.get("placeholder_logo"):
+        con.line()
+        con.line("  " + con.paint("Logo", "dim") + "   The page header shows the NewCo placeholder. Save your own as "
+                 "logo.png in this folder, or pass --logo, and run again.")
     for artifact in payload.get("artifacts", []):
         if artifact.get("manifest"):
             con.line("  " + con.paint("Provenance manifest", "dim") + "   " + artifact["manifest"])
@@ -296,6 +307,7 @@ def _plan_all(
                 template=template, logo=logo, search_dir=explicit.parent if explicit else base / project.name,
                 explicit_output=explicit, previous=args.previous.expanduser().resolve() if args.previous else None,
                 fresh=args.fresh, force=args.force, document_version=args.document_version,
+                no_overwrite=args.no_overwrite, others=[p.name for p in projects],
             )
             blocked = None if plan.status == "current" else check_replaceable(plan.output, no_overwrite=args.no_overwrite)
             if blocked:
@@ -303,6 +315,7 @@ def _plan_all(
         except ContinuityError as error:
             problems.append(diagnostic(error.code, "error", error.message, error.file or project.name))
             continue
+        problems.extend(diagnostic(code, "info", note, project.name) for code, note in plan_notes(plan))
         if plan.status == "current":
             problems.append(diagnostic("SOURCE_UNCHANGED", "info",
                                        "Documentation is already current; no new version generated", project.name))
@@ -320,6 +333,13 @@ def _resolved_logo(args: argparse.Namespace) -> Path | None:
 
     found = find_logo(args.logo)
     return Path(found) if found else None
+
+
+def _placeholder_logo(args: argparse.Namespace) -> bool:
+    from pbip_documenter.cli import find_template
+    from pbip_documenter.docx_render.template import shows_placeholder_logo
+
+    return shows_placeholder_logo(find_template(args.template), _resolved_logo(args))
 
 
 def _argument_problems(args: argparse.Namespace, projects: list[PbipProject]) -> list[dict[str, str]]:
@@ -522,6 +542,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         payload = _result(
             args.command, code, projects=results, diagnostics=errors, outputs=outputs,
             **({"planned_outputs": planned, "dry_run": args.dry_run, "artifacts": artifacts,
+                "placeholder_logo": bool(outputs) and _placeholder_logo(args),
                 "continuity": [plan.report() for plan in plans]}
                if args.command == "generate" else {}),
         )

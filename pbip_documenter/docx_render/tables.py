@@ -14,7 +14,6 @@ from docx.shared import Pt
 from pbip_documenter.config import _COMPACT_ROWS_PER_PAGE, BEAUTIFY, CW, FONT, FONT_CODE, C
 from pbip_documenter.docx_render.styles import (
     _margins,
-    _no_borders,
     _set_borders,
     _set_table_borders,
     _set_w,
@@ -28,14 +27,15 @@ _OBS_CARD_COUNTER: list[typing.Any] = [0]
 
 def doc_control_table(doc: typing.Any, pairs: typing.Any) -> typing.Any:
     t = doc.add_table(rows=len(pairs), cols=2)
-    t.style = "Table Grid"
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    _set_table_borders(t)
     for i, (k, v) in enumerate(pairs):
         c0, c1 = t.rows[i].cells
-        _set_w(c0, 3312)
-        _set_w(c1, 6768)
-        _margins(c0, 40, 40, 80, 60)
-        _margins(c1, 40, 40, 60, 80)
+        _shading(c0, C.HEAD)
+        _set_w(c0, 3000)
+        _set_w(c1, CW - 3000)
+        _margins(c0, 50, 50, 100, 60)
+        _margins(c1, 50, 50, 100, 80)
         _run(c0.paragraphs[0], str(k), size=9, bold=True, color=C.CHARCOAL)
         val = str(v or "")
         if val.startswith("[To be confirmed]") or val.startswith("[Enter"):
@@ -52,16 +52,16 @@ def kpi_strip(doc: typing.Any, metrics: typing.Any) -> typing.Any:
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     for i, m in enumerate(metrics):
         cell = t.rows[0].cells[i]
-        _shading(cell, m["color"])
         _set_w(cell, w)
-        _margins(cell, 100, 100, 80, 80)
-        _no_borders(cell)
+        _margins(cell, 90, 90, 80, 80)
+        _set_borders(cell, top=("single", 12, C.PACIFIC), bottom=("single", 4, C.LINE))
         p1 = cell.paragraphs[0]
-        p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        _run(p1, m["value"], size=14, bold=True, color=C.WHITE)
         p2 = cell.add_paragraph()
-        p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        _run(p2, m["label"], size=8, color=C.WHITE)
+        for p in (p1, p2):
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.space_before = p.paragraph_format.space_after = Pt(0)
+        _run(p1, m["value"], size=17, bold=True, color=C.PACIFIC)
+        _run(p2, m["label"], size=8, color=C.MUTED)
     return t
 
 
@@ -267,7 +267,7 @@ def data_table(
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     _set_table_borders(t)
     htb = 20 if compact else 50
-    rtb = 10 if compact else 40
+    rtb = 24 if compact else 40
     plr = 40 if compact else 70
     fsz = (7 if BEAUTIFY else 8) if compact else 9
     hr = t.rows[0]
@@ -276,18 +276,17 @@ def data_table(
         trPr.append(OxmlElement("w:tblHeader"))
     for i, hdr in enumerate(headers):
         c = hr.cells[i]
-        _shading(c, C.PACIFIC)
+        _shading(c, C.HEAD)
+        _set_borders(c, bottom=("single", 8, C.PACIFIC))
         _set_w(c, ws[i])
         _margins(c, htb, htb, plr, plr)
         p = c.paragraphs[0]
         p.paragraph_format.space_before = p.paragraph_format.space_after = Pt(0)
         p.paragraph_format.line_spacing = 1.0
-        _run(p, hdr, size=fsz, bold=True, color=C.WHITE)
+        _run(p, hdr, size=fsz, bold=True, color=C.PACIFIC)
     for ri, row in enumerate(rows):
         for ci, val in enumerate(row):
             c = t.rows[ri + 1].cells[ci]
-            if ri % 2 == 1:
-                _shading(c, C.ALT)
             _set_w(c, ws[ci])
             _margins(c, rtb, rtb, plr, plr)
             p = c.paragraphs[0]

@@ -50,11 +50,11 @@ The diagram reflects concrete code paths in the current repository; it does not 
 
 | Diagram | Source and dynamic generation | Word representation |
 | :-- | :-- | :-- |
-| **Semantic-model relationships** | [\`schema.py\`](../pbip_documenter/analysis/schema.py) selects connected tables and relationships, computes focus layouts, then creates actual nodes and attached connectors | Native grouped DrawingML shapes and relationship lines |
+| **Semantic-model relationships** | [\`schema.py\`](../pbip_documenter/analysis/schema.py) selects connected tables and relationships, places each filtered table's star, then creates actual boxes and attached connectors | Native grouped DrawingML shapes and relationship lines |
 | **End-to-end data lineage** | [\`lineage.py\`](../pbip_documenter/analysis/lineage.py) reads the Power Query code for which source or query feeds which staging query and table, and draws only those links; the ones that do not fit the columns are listed below the figure | Native Word shapes, labels and connectors |
 | **Report-page wireframes** | [\`wireframe.py\`](../pbip_documenter/docx_render/wireframe.py) derives visual zones, types and proportional layouts from PBIR geometry | Native Word shapes and text, not a pasted page capture |
 
-**Relationship diagram positioning:** the [crossing-aware schema layout](SCHEMA_LAYOUT_QUALITY.md) compares the historical layout with bounded, role-aware candidate positions and retains the lower-cost arrangement. Four model scales and real Contoso are exercised by CI with before/after Word-page evidence.
+**Relationship figures:** [`analysis/schema.py`](../pbip_documenter/analysis/schema.py) draws an overview matrix and one star per filtered table. Each relationship is drawn once, in the star of its "from" table, with the filtering tables in a column on either side; lines of one side share a trunk, so they cannot cross or run through a box. Tables without a telling name get their kind from their side of the relationships. A figure holds 20 tables and a document 12 figures; anything beyond is counted below them and is always in the Relationships table. CI renders four invented models of 6 to 160 tables and Contoso with [`ci_relationship_figures.py`](../scripts/ci_relationship_figures.py).
 
 **Editable means the diagram consists of Word drawing objects.** Users can modify their shapes/text/position in a compatible Word editor (some edits may require selecting or ungrouping objects). **Dynamic means regenerated when the generator is run again.** It does *not* mean live data interaction, automatic syncing from the PBIP after document creation, or a live Power BI dashboard.
 

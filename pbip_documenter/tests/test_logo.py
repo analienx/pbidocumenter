@@ -1,4 +1,4 @@
-"""The header logo: a built-in mark by default, the owner's own logo when supplied or left in the working folder."""
+"""The header logo: the NewCo placeholder by default, the owner's own logo when supplied or left in the working folder."""
 
 from __future__ import annotations
 
@@ -135,10 +135,23 @@ def test_a_corrupt_logo_found_in_the_folder_is_refused_the_same_way(
     assert code == 2 and [d["code"] for d in result["diagnostics"]] == ["LOGO_INVALID"]
 
 
-def test_the_shipped_default_mark_is_a_real_square_image() -> None:
+def test_the_shipped_placeholder_fills_the_header_cell() -> None:
     data = DEFAULT_LOGO.read_bytes()
     width, height, _, colour_type = struct.unpack(">IIBB", data[16:26])
-    assert data[:8] == PNG_SIGNATURE and width == height and colour_type == 6  # RGBA keeps the corners clear
+    assert data[:8] == PNG_SIGNATURE and colour_type == 6  # RGBA: no box around it
+    assert 3 < width / height < 1.85 / 0.48 and height >= 200
+
+
+def test_a_run_says_when_the_document_carries_the_placeholder(tmp_path: Path, project: Path, capsys: Any) -> None:
+    from pbip_documenter import bootstrap
+
+    _, result = gen(capsys, project, tmp_path / "out")
+    assert result["placeholder_logo"] is True
+    assert bootstrap.main(["generate", str(project), "--output-dir", str(tmp_path / "text")]) == 0
+    assert "NewCo placeholder" in capsys.readouterr().out
+    _picture(Path.cwd() / "logo.png")
+    _, own = gen(capsys, project, tmp_path / "out")
+    assert own["placeholder_logo"] is False
 
 
 def test_a_template_with_its_own_logo_is_left_alone_unless_one_is_supplied(

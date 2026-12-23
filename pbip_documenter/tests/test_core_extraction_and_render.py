@@ -406,7 +406,7 @@ def test_previewers_that_size_columns_by_the_grid_see_the_intended_widths() -> N
     doc = build_doc({"semantic_model": LINEAGE_MODEL, "report": {"pages": []}, "project_name": "Sales"}, "default")
     table = next(t for t in doc.tables if t.cell(0, 0).text == "Solution / Report Name")
     grid = [int(c.get(qn("w:w"))) for c in table._tbl.tblGrid.findall(qn("w:gridCol"))]
-    assert grid == [3312, 6768]
+    assert grid == [3000, 7034]
 
 
 def test_the_stored_contents_list_names_and_links_the_real_headings() -> None:

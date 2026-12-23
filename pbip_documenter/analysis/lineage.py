@@ -6,15 +6,17 @@ import typing
 from collections.abc import Collection, Container
 
 from pbip_documenter.analysis.connectors import _scan_all_sources
-from pbip_documenter.analysis.registries import table_role
+from pbip_documenter.analysis.schema import ROLE_LABEL, table_kinds
 from pbip_documenter.config import _LINEAGE_MAX_ROWS, C
 from pbip_documenter.docx_render.diagrams import (
+    TINT,
     _diagram_legend,
     _dml_connector,
     _dml_header_label,
     _dml_shape,
     _emu,
     _insert_diagram,
+    next_figure,
 )
 from pbip_documenter.docx_render.typography import body, page_break
 
@@ -88,9 +90,9 @@ def _lineage_one_slice(
     banner_h = (E(0.20) + E(0.05)) if part_label else 0
     y_start = banner_h + hdr_h + E(0.08)
     PIPE: list[typing.Any] = [
-        ("Data Sources", C.RUBINE, src_slice),
-        ("Staging Queries", C.MARIGOLD, stg_slice),
-        ("Loaded Tables", C.PACIFIC, tbl_slice),
+        ("Data Sources", "source", src_slice),
+        ("Staging Queries", "staging", stg_slice),
+        ("Loaded Tables", "fact", tbl_slice),
     ]
     active = [(lbl, clr, data) for lbl, clr, data in PIPE if data]
     if not active:
@@ -102,45 +104,40 @@ def _lineage_one_slice(
     col_x = [i * (col_bw + col_gap) for i in range(n_cols)]
     badge_x = pipe_w + E(0.12)
     max_rows = max(len(d) for _, _, d in active)
+    room = int(col_bw / E(0.078))  # characters of 9 pt bold that fit a box
+
+    def box_text(text: str) -> list[dict[str, typing.Any]]:
+        short = text if len(text) <= room else text[: room - 3] + "..."
+        return [{"text": short, "sz": 18, "bold": True, "color": C.CHARCOAL}]
+
     LH = y_start + max_rows * (row_h + row_gap) + E(0.1)
     shapes: list[typing.Any] = []
     if part_label:
         shapes.append(_dml_header_label(0, 0, LW, E(0.20), part_label, C.DGRAY))
-    for i, (lbl, clr, _) in enumerate(active):
-        title_color = C.CHARCOAL if clr == C.MARIGOLD else clr  # yellow text on white is unreadable
-        shapes.append(_dml_header_label(col_x[i], banner_h, col_bw, hdr_h, lbl, title_color))
-    shapes.append(_dml_header_label(badge_x, banner_h, BADGE_W, hdr_h, "# Pages", C.DGRAY))
+    for i, (lbl, _, _) in enumerate(active):
+        shapes.append(_dml_header_label(col_x[i], banner_h, col_bw, hdr_h, lbl, C.PACIFIC))
+    shapes.append(_dml_header_label(badge_x, banner_h, BADGE_W, hdr_h, "Pages", C.PACIFIC))
     col_pts: list[typing.Any] = []
     col_lbls: list[typing.Any] = []
-    for ci, (lbl, color, data) in enumerate(active):
+    for ci, (lbl, kind, data) in enumerate(active):
         pts: list[typing.Any] = []
         lbls: list[typing.Any] = []
         for ri, item in enumerate(data):
             y = y_start + ri * (row_h + row_gap)
-            if lbl == "Data Sources":
-                text = item
-                lines = [{"text": text[:24], "sz": 16, "bold": True}]
-                bc = color
-            elif lbl == "Staging Queries":
-                text = item
-                lines = [{"text": item[:24], "sz": 14, "bold": True, "color": C.CHARCOAL}]
-                bc = color
-            else:
-                t, tc = item
+            text, box = item, kind
+            if lbl == "Loaded Tables":
+                t, box = item
                 text = t.get("name") or "?"
-                lines = [{"text": text[:24], "sz": 14, "bold": True}]
-                bc = tc
                 pg_count = len(tbl_pg_map.get(text, set())) if tbl_pg_map else 0
-                bf = "DDDDDD" if not pg_count else C.SKY
-                bcol = "AAAAAA" if not pg_count else C.WHITE
                 shapes.append(
                     _dml_shape(
                         badge_x,
                         y,
                         BADGE_W,
                         row_h,
-                        bf,
-                        [{"text": str(pg_count) if pg_count else "\u2014", "sz": 16, "bold": True, "color": bcol}],
+                        None,
+                        [{"text": str(pg_count) if pg_count else "\u2014", "sz": 18, "bold": bool(pg_count),
+                          "color": C.CHARCOAL if pg_count else "8A8A8A"}],
                         lIns="18000",
                         rIns="18000",
                         tIns="9000",
@@ -148,7 +145,9 @@ def _lineage_one_slice(
                         anchor="ctr",
                     )
                 )
-            shapes.append(_dml_shape(col_x[ci], y, col_bw, row_h, bc, lines))
+            fill, border = TINT[box]
+            shapes.append(_dml_shape(col_x[ci], y, col_bw, row_h, fill, box_text(text), border_color=border,
+                                     border_w="9525"))
             pts.append((col_x[ci] + col_bw, y + row_h // 2))
             lbls.append(text)
         col_pts.append(pts)
@@ -163,7 +162,7 @@ def _lineage_one_slice(
         for left, (lx, ly) in zip(llbls, lpts, strict=True):
             for right, (_, ry) in zip(rlbls, rpts, strict=True):
                 if (left, right) in links:
-                    shapes.append(_dml_connector(lx + ag, ly, rx_start - ag, ry))
+                    shapes.append(_dml_connector(lx + ag, ly, rx_start - ag, ry, color="7A879B"))
                     drawn.add((left, right))
     _insert_diagram(doc, shapes, LW, LH, caption)
     return drawn
@@ -194,10 +193,10 @@ def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> typing.Any:
         src_label_map.setdefault(display, set()).update(n.split(":", 1)[1] for n in s["table_names"])
     src_labels = list(src_label_map.keys())
     staging = [e["name"] for e in sm.get("expressions", []) if e.get("result_type") == "Table"]
-    facts = [t for t in tables if table_role(t.get("name") or "") == "Fact"]
-    dims = [t for t in tables if table_role(t.get("name") or "") == "Dimension"]
-    others = [t for t in tables if t not in facts and t not in dims]
-    all_t = [(t, C.PACIFIC) for t in facts] + [(t, C.EVERGREEN) for t in dims] + [(t, C.TEAL) for t in others]
+    kinds = table_kinds(sm)
+    order = list(ROLE_LABEL)
+    all_t = sorted(((t, kinds.get(t.get("name"), "helper")) for t in tables), key=lambda pair: order.index(pair[1]))
+    figure = next_figure()
     tbl_pg_map: dict[typing.Any, typing.Any] = {}
     for pg in pages:
         for v in pg.get("visuals", []):
@@ -214,7 +213,8 @@ def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> typing.Any:
             src_labels,
             staging,
             all_t,
-            caption="Figure 1 \u2014 Data lineage: source systems to loaded tables",
+            caption=f"Figure {figure} \u2014 Data lineage: sources and queries, the tables they load, and how many "
+                    "report pages use each table",
             links=set(links),
             tbl_pg_map=tbl_pg_map,
         )
@@ -233,7 +233,7 @@ def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> typing.Any:
             tn = ", ".join((t.get("name") or "?") for t, _ in stbl[:3])
             if len(stbl) > 3:
                 tn += f" ... +{len(stbl) - 3}"
-            cap = f"Figure 1.{si + 1} \u2014 Data lineage part {si + 1}/{len(slices)}"
+            cap = f"Figure {figure}.{si + 1} \u2014 Data lineage part {si + 1}/{len(slices)}"
             if stbl:
                 cap += f" | tables: {tn}"
             drawn |= _lineage_one_slice(
@@ -250,14 +250,9 @@ def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> typing.Any:
                 page_break(doc)
     _diagram_legend(
         doc,
-        [
-            ("\u25a0 Sources", C.RUBINE),
-            ("\u25a0 Staging", C.MARIGOLD),
-            ("\u25a0 Facts", C.PACIFIC),
-            ("\u25a0 Dims", C.EVERGREEN),
-            ("\u25a0 Utility", C.TEAL),
-            ("\u25a0 # Pages", C.SKY),
-        ],
+        [(label, *TINT[kind]) for kind, label in (("source", "Source"), ("staging", "Staging query"),
+                                                  *ROLE_LABEL.items())
+         if {"source": src_labels, "staging": staging}.get(kind) or kind in {k for _, k in all_t}],
     )
     rest: dict[str, list[str]] = {}
     for left, right in links:

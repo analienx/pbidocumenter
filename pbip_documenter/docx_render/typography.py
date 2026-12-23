@@ -54,13 +54,13 @@ def h1(doc: typing.Any, text: typing.Any) -> typing.Any:
     if BEAUTIFY:
         p._p.get_or_add_pPr().append(
             parse_xml(
-                f'<w:pBdr {nsdecls("w")}><w:bottom w:val="single" w:sz="8" w:space="2" w:color="{C.RUBINE}"/></w:pBdr>'
+                f'<w:pBdr {nsdecls("w")}><w:bottom w:val="single" w:sz="6" w:space="3" w:color="{C.PACIFIC}"/></w:pBdr>'
             )
         )
         num, rest = _split_num(text)
         if num:
-            _hr(p, num + "  ", 13, C.PACIFIC)
-        _hr(p, rest or text, 13, C.PACIFIC)
+            _hr(p, num + "  ", 15, C.MUTED)
+        _hr(p, rest or text, 15, C.PACIFIC)
     else:
         _hr(p, text, 11, C.PACIFIC)
     return p
@@ -72,8 +72,8 @@ def h2(doc: typing.Any, text: typing.Any) -> typing.Any:
     p.paragraph_format.space_after = Pt(4)
     num, rest = _split_num(text)
     if BEAUTIFY and num:
-        _hr(p, num + " ", 11, C.RUBINE)
-        _hr(p, rest or text, 11, C.PACIFIC)
+        _hr(p, num + " ", 12, C.MUTED)
+        _hr(p, rest or text, 12, C.PACIFIC)
     else:
         _hr(p, text, 11, C.PACIFIC)  # plain styling keeps the section number: it is part of the heading
     return p
@@ -85,10 +85,10 @@ def h3(doc: typing.Any, text: typing.Any) -> typing.Any:
     p.paragraph_format.space_after = Pt(3)
     num, rest = _split_num(text)
     if BEAUTIFY and num:
-        _hr(p, num + " ", 9.5, C.RUBINE)
-        _hr(p, rest or text, 9.5, C.PACIFIC)
+        _hr(p, num + " ", 10, C.MUTED)
+        _hr(p, rest or text, 10, C.PACIFIC)
     else:
-        _hr(p, text, 9.5, C.PACIFIC)
+        _hr(p, text, 10, C.PACIFIC)
     return p
 
 
@@ -99,10 +99,10 @@ def h4(doc: typing.Any, text: typing.Any) -> typing.Any:
     if BEAUTIFY:
         m = re.match(r"^(\[[^\]]+\])\s+(.+?)\s*(\([^)]+\)|\[[^\]]+\])?$", text.strip())
         if m:
-            _run(p, m.group(1) + "  ", size=7.5, italic=True, color=C.RUBINE)
+            _run(p, m.group(1) + "  ", size=7.5, color=C.MUTED)
             _run(p, m.group(2), size=8.5, bold=True, color=C.PACIFIC)
             if m.group(3):
-                _run(p, "  " + m.group(3), size=7.5, italic=True, color=C.DGRAY)
+                _run(p, "  " + m.group(3), size=7.5, color=C.MUTED)
             return p
     _run(p, text, size=8.5, bold=True, color=C.PACIFIC)
     return p

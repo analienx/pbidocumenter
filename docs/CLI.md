@@ -94,7 +94,7 @@ Scripts and agents should use `--json`, which is unchanged and has no styling.
 
 The built-in Word template ships inside the package, so a `pip` or `pipx` install produces the same document as the executable: page header, logo cell and revision boxes included. To use your own, pass `--template my.docx`, or save it as `Design Specification Template.docx` in the working folder or its `Templates` folder. Order: `--template`, then the working folder, then `Templates`, then the built-in one. A missing or unreadable template stops the run with `TEMPLATE_NOT_FOUND` or `TEMPLATE_INVALID` before anything is written.
 
-The page header's logo cell shows a neutral built-in mark by default. To use your own, either pass `--logo company.png` or save the file as `logo.png` (also `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tif`, `.tiff`, in any capitalisation) in the working folder or its `Templates` folder; it is then used on every run without an option. Order: `--logo`, then `logo.*` in the working folder, then in `Templates`. Export a PNG with a transparent or white background, at least 600 px wide; it is scaled to fit about 1.85 x 0.48 in, keeping its proportions. SVG is not supported. A corrupt or unsupported file stops the run with `LOGO_INVALID` before anything is written. A template that already has its own logo (no "ORG logo" placeholder) is left as it is unless a logo is supplied. Changing the logo counts as a changed setting, so the next run writes a new version.
+The page header's logo cell shows the logo of NewCo, an invented company, until you supply yours; every run that writes such a document says so (`placeholder_logo` in the JSON result). To use your own, either pass `--logo company.png` or save the file as `logo.png` (also `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tif`, `.tiff`, in any capitalisation) in the working folder or its `Templates` folder; it is then used on every run without an option. Order: `--logo`, then `logo.*` in the working folder, then in `Templates`. Export a PNG with a transparent or white background, at least 600 px wide; it is scaled to fit about 1.85 x 0.48 in, keeping its proportions. SVG is not supported. A corrupt or unsupported file stops the run with `LOGO_INVALID` before anything is written. A template that already has its own logo (no "ORG logo" placeholder) is left as it is unless a logo is supplied. Changing the logo counts as a changed setting, so the next run writes a new version.
 
 ## Stable machine-readable output
 
@@ -111,6 +111,7 @@ With --json, each command prints **exactly one JSON object** on stdout. No banne
 | diagnostics | Command-level errors with stable codes, severities and remediation hints |
 | planned_outputs | Predicted Word paths for generate, including dry-run |
 | artifacts | Source and DOCX hash evidence for each successfully generated file |
+| placeholder_logo | true when the documents written show the invented NewCo logo because none was supplied |
 
 Example inventory from the public fictional Contoso fixture (the digest is a placeholder):
 
@@ -169,7 +170,11 @@ Run the same `generate` command for every release. Fill in the owner fields in W
 
 **What is flagged.** If something an owner field depends on changed (pages, tables, data sources, connectivity or RLS roles), the carried content gets a red `[REVIEW: ...]` line. It stays in every later version until the owner deletes it in Word. Content that cannot be copied safely (embedded objects, charts) becomes a `[NOT CARRIED]` notice, and edits made inside generated technical sections are reported but not copied: the previous document is never modified, so it remains the recovery copy.
 
-**Finding the previous document.** Only the output folder (or the folder of `--output`) is searched, ignoring Word lock files. A document matches by embedded report logical ID (project name when none exists), so renaming files or folders is safe. The highest version wins and identical copies collapse. When a concise and a full document share the latest version, the run continues the one matching the mode it is writing, taken from the document's embedded data or, for documents written before continuity existed, from the generated file name. Only genuinely indistinguishable copies stop the run with `PREDECESSOR_AMBIGUOUS`, which lists them: choose one with `--previous`, or start a new lineage with `--fresh`. Documents made before this feature, or whose embedded data was stripped, are read by their headings and labels; anything not provably untouched is carried with a review line.
+**Finding the previous document.** Only the output folder (or the folder of `--output`) is searched, ignoring Word lock files; when the project's folder there holds no document of the report, one other project's folder beside it may: see *Renamed project folders* below. A document matches by embedded report logical ID (project name when none exists), so renaming files or folders is safe. The highest version wins and identical copies collapse. When a concise and a full document share the latest version, the run continues the one matching the mode it is writing, taken from the document's embedded data or, for documents written before continuity existed, from the generated file name. Only genuinely indistinguishable copies stop the run with `PREDECESSOR_AMBIGUOUS`, which lists them: choose one with `--previous`, or start a new lineage with `--fresh`. Documents made before this feature, or whose embedded data was stripped, are read by their headings and labels; anything not provably untouched is carried with a review line.
+
+**Renamed project folders.** A document in another folder of the same output folder is continued when it belongs to the same report identifier and report name, exactly one such folder exists, and that folder is not another project of the run. The new version is written to the folder of the new name, and the run says which folder it continued from (`PREDECESSOR_MOVED`). Reports without an identifier are matched by project name only, so for those pass `--previous` once.
+
+**After upgrading PBIP Documenter.** When a release changes what documents look like, the next plain run writes a new version for unchanged projects too (`LAYOUT_REFRESHED`), carries the owner's text as always and asks for no reviews. The revision history says that only the layout changed. If the older document cannot be continued yet (tracked changes, or an edited file at the `--output` path), it stays as it is, the run still succeeds and `LAYOUT_NOT_REFRESHED` names the reason.
 
 **More about what is carried.**
 
@@ -185,7 +190,10 @@ Run the same `generate` command for every release. Fill in the owner fields in W
 
 | Code | Severity / exit | Meaning and action |
 | :--- | :--- | :--- |
-| `SOURCE_UNCHANGED` | info | Nothing changed since the previous version; nothing is written. Use `--force` to regenerate. |
+| `SOURCE_UNCHANGED` | info | Nothing changed since the previous version; nothing is written. |
+| `LAYOUT_REFRESHED` | info | The source is unchanged, but an older release wrote the document; a new version has the current layout. |
+| `LAYOUT_NOT_REFRESHED` | info | As above, but the document could not be continued yet; the message says why. |
+| `PREDECESSOR_MOVED` | info | The document was found under the project folder's earlier name. For a copied project, use `--fresh`. |
 | `OUTPUT_EDITED` | error, 2 | The target file is edited or not generated by this tool and is never replaced. Choose another `--output`. |
 | `OUTPUT_LOCKED` | error, 2 | The target cannot be written, usually because it is open in Word. Close it or choose another `--output`. |
 | `PREDECESSOR_OPEN` | warning | The previous document is open in Word; edits not yet saved are not carried. Save, then rerun. |
@@ -198,13 +206,13 @@ Run the same `generate` command for every release. Fill in the owner fields in W
 | :--- | :--- |
 | `--previous PATH` | Continue from this document (it must belong to the same report) |
 | `--fresh` | Ignore any previous document and start at 1.0 (not together with `--previous`) |
-| `--force` | Generate the next version even if source and settings are unchanged |
+| `--force` | Write the next version even when nothing changed. Never needed after an upgrade |
 | `--document-version V` | Use an explicit `major.minor` version greater than the previous one |
 
-When source and generation settings (mode, template, logo) are unchanged, nothing is written and the result carries the info diagnostic `SOURCE_UNCHANGED`. The JSON result gains a `continuity` array (one object per project): status `initial`, `continue` or `current`, versions, counts of carried, review and not-carried contributions, and `review_items` as field keys with reasons. It never contains the business text. `--dry-run` produces the same plan without writing. In a portfolio, every project is planned before any is generated, so one ambiguous project stops the whole batch.
+When source, generation settings (mode, template, logo) and layout are unchanged, nothing is written and the result carries the info diagnostic `SOURCE_UNCHANGED`. The JSON result gains a `continuity` array (one object per project): status `initial`, `continue` or `current`, versions, counts of carried, review and not-carried contributions, and `review_items` as field keys with reasons. It never contains the business text. `--dry-run` produces the same plan without writing. In a portfolio, every project is planned before any is generated, so one ambiguous project stops the whole batch.
 
 **Overwrite protection.** Default file names include the version and are never replaced. An existing output is only replaced if it is an unedited generated document (its body still matches the hash embedded at generation). Edited documents, and files not generated by this version, are refused with `OUTPUT_EDITED`; a Save in Word counts as an edit.
 
-Diagnostics: `PREDECESSOR_AMBIGUOUS`, `PREDECESSOR_IDENTITY_MISMATCH`, `PREDECESSOR_METADATA_UNSUPPORTED`, `PREDECESSOR_UNREADABLE`, `PREDECESSOR_CHANGED` (the previous file was saved during generation), `PREDECESSOR_TRACKED_CHANGES` (accept or reject tracked changes first), `VERSION_INVALID`, `VERSION_NOT_INCREASING`, `VERSION_REQUIRED`, `OUTPUT_EDITED`, `SOURCE_UNCHANGED`.
+Diagnostics: `PREDECESSOR_AMBIGUOUS`, `PREDECESSOR_IDENTITY_MISMATCH`, `PREDECESSOR_METADATA_UNSUPPORTED`, `PREDECESSOR_UNREADABLE`, `PREDECESSOR_CHANGED` (the previous file was saved during generation), `PREDECESSOR_TRACKED_CHANGES` (accept or reject tracked changes first), `VERSION_INVALID`, `VERSION_NOT_INCREASING`, `VERSION_REQUIRED`, `OUTPUT_EDITED`, `SOURCE_UNCHANGED`, `LAYOUT_REFRESHED`, `LAYOUT_NOT_REFRESHED`, `PREDECESSOR_MOVED`.
 
 **Known limits.** Edits to native diagrams and to generated tables are reported, not merged. A heading the owner renamed inside generated technical content cannot be told from one they added, so a section typed there is reported in `unrecognised_sections` instead of being moved. Unsaved edits in an open Word window cannot be seen; close Word first.
