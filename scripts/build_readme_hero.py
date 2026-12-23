@@ -20,10 +20,11 @@ PINK = (235, 69, 165)
 
 
 def typography(size: int, bold: bool = False) -> ImageFont.ImageFont:
-    paths = (
-        [r"C:\Windows\Fonts\seguisb.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"]
-        if bold else
-        [r"C:\Windows\Fonts\segoeui.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
+    style = "Bold" if bold else "Regular"
+    paths = (  # Arial has the same widths, for a local look at the result
+        f"/usr/share/fonts/truetype/liberation/LiberationSans-{style}.ttf",
+        f"/usr/share/fonts/truetype/liberation2/LiberationSans-{style}.ttf",
+        rf"C:\Windows\Fonts\{'arialbd' if bold else 'arial'}.ttf",
     )
     for candidate in paths:
         if Path(candidate).is_file():
@@ -67,9 +68,13 @@ def gradient(w: int, h: int) -> Image.Image:
     return base
 
 
-def card(base: Image.Image, source: Path, rect: tuple[int, int, int, int],
-         title: str) -> None:
-    x, y, w, h = rect
+def card(base: Image.Image, source: Path, part: float, rect: tuple[int, int, int], title: str) -> int:
+    """Show the upper ``part`` of a screenshot across the whole card; returns the card's bottom edge."""
+    x, y, w = rect
+    shot = Image.open(source).convert("RGB")
+    shot = shot.crop((0, 0, shot.width, round(shot.height * part)))
+    shot = shot.resize((w - 32, round(shot.height * (w - 32) / shot.width)), Image.Resampling.LANCZOS)
+    h = shot.height + 45 + 24
     layer = Image.new("RGBA", base.size)
     ld = ImageDraw.Draw(layer)
     ld.rounded_rectangle((x + 6, y + 12, x + w + 9, y + h + 13),
@@ -84,13 +89,9 @@ def card(base: Image.Image, source: Path, rect: tuple[int, int, int, int],
                            radius=14, fill=(231, 237, 246))
     draw.rectangle((x, y + 24, x + w, y + header), fill=(231, 237, 246))
     draw.ellipse((x + 21, y + 17, x + 32, y + 28), fill=MINT)
-    draw.text((x + 46, y + 10), title, font=typography(17, True), fill=(25, 47, 78))
-    shot = Image.open(source).convert("RGB")
-    inner = (w - 24, h - header - 19)
-    shot.thumbnail(inner, Image.Resampling.LANCZOS)
-    xo = x + (w - shot.width) // 2
-    yo = y + header + (h - header - shot.height) // 2
-    base.paste(shot, (xo, yo))
+    draw.text((x + 46, y + 13), title, font=typography(17, True), fill=(25, 47, 78))
+    base.paste(shot, (x + 16, y + header + 12))
+    return y + h
 
 
 def create(root: Path = BASE) -> dict[str, Path]:
@@ -102,20 +103,17 @@ def create(root: Path = BASE) -> dict[str, Path]:
     # Subtle grid on the graphic side; do not imply a fabricated software UI.
     for x in range(675, 1450, 105):
         draw.line((x, 0, x - 190, 720), fill=(28, 50, 79), width=1)
-    draw.rounded_rectangle((77, 75, 358, 115), radius=11, fill=(29, 56, 79))
-    draw.text((97, 85), "POWER BI  /  PBIP + PBIR", font=typography(17, True), fill=(144, 231, 222))
-    draw.text((74, 176), "PBIP", font=typography(91, True), fill=TEXT)
-    draw.text((74, 287), "Documenter", font=typography(76, True), fill=TEXT)
-    draw.rectangle((78, 395, 470, 401), fill=MINT)
-    draw.rectangle((470, 395, 592, 401), fill=PINK)
-    draw.text((77, 431), "Source-generated diagrams.", font=typography(28), fill=(229, 239, 250))
-    draw.text((77, 472), "Native, editable Word shapes.", font=typography(28), fill=(229, 239, 250))
-    draw.text((77, 568), "MODEL   /   DAX   /   LINEAGE   /   PBIR WIREFRAMES",
-              font=typography(15, True), fill=MUTED)
-    draw.text((77, 624), "REAL GENERATED CONTOSO RETAIL OUTPUT", font=typography(15, True), fill=MINT)
+    draw.text((60, 186), "PBIP", font=typography(74, True), fill=TEXT)
+    draw.text((60, 264), "Documenter", font=typography(74, True), fill=TEXT)
+    draw.rectangle((64, 372, 384, 377), fill=MINT)
+    draw.rectangle((384, 372, 494, 377), fill=PINK)
+    draw.text((62, 404), "Power BI projects become", font=typography(32), fill=(229, 239, 250))
+    draw.text((62, 446), "editable Word documents.", font=typography(32), fill=(229, 239, 250))
+    draw.text((62, 520), "Real output from the Contoso sample", font=typography(20), fill=MUTED)
 
-    card(canvas, details["detail-lineage.jpg"], (670, 84, 708, 393), "01  /  SEMANTIC MODEL RELATIONSHIPS")
-    card(canvas, details["detail-wireframe.jpg"], (869, 403, 500, 258), "02  /  REPORT-PAGE WIREFRAME")
+    # Whole rows only: the first figure of the crop, and the wireframe down to its first row of charts.
+    bottom = card(canvas, details["detail-lineage.jpg"], 0.5, (560, 38, 830), "Model relationships")
+    card(canvas, details["detail-wireframe.jpg"], 0.677, (560, bottom + 26, 830), "Report pages")
 
     hero = root / "hero-product.png"
     # Use indexed PNG: sharp UI typography, small repo download, no external assets.

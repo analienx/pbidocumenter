@@ -12,14 +12,14 @@ Everything here is traceable to actual generated Contoso Retail documentation. *
 | [`showcase/*.jpg`](showcase/) | Seven **full, unmodified PDF-page renders** plus the two excerpts |
 | [`showcase-provenance.json`](showcase-provenance.json) | Git tree, CI run, rendered PDF source pages, SHA-256 hashes and permanent sample checksums |
 
-**Source:** fictional public [Contoso Retail PBIP](../../examples/contoso-retail/). **Capture:** installed-package CI run [51309558425](https://github.com/analienx/pbidocumenter/actions/runs/51309558425), LibreOffice PDF conversion and PyMuPDF page extraction. The source diagrams were not recreated or retouched.
+**Source:** fictional public [Contoso Retail PBIP](../../examples/contoso-retail/). **Capture:** installed-package CI run [51312886884](https://github.com/analienx/pbidocumenter/actions/runs/51312886884), LibreOffice PDF conversion and PyMuPDF page extraction. The source diagrams were not recreated or retouched.
 
 The hero adds **presentation only**: typography, framing, background and image crops. It is not an application screenshot. The wireframe is a source-derived PBIR layout diagram, **not** a screenshot of a live Power BI dashboard.
 
 ## Reproduce and verify
 
 ```bash
-gh run download 51309558425 -R analienx/pbidocumenter \
+gh run download 51312886884 -R analienx/pbidocumenter \
   --name contoso-rendered-word-review-evidence \
   --dir /path/to/evidence
 

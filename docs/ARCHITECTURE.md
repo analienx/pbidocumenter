@@ -46,13 +46,13 @@ The diagram reflects concrete code paths in the current repository; it does not 
 
 ## Native Word diagrams — not static images
 
-**A core differentiator:** the diagrams are **constructed programmatically from actual PBIP metadata** and written as **grouped Word DrawingML objects**. [\`diagrams.py\`](../pbip_documenter/docx_render/diagrams.py) builds \`wpg:wgp\` groups containing \`wps:wsp\` shapes, text boxes and connector definitions. This differs fundamentally from generating a screenshot/PNG and inserting it into a Word page.
+**A core differentiator:** the diagrams are **constructed programmatically from actual PBIP metadata** and written as **grouped Word DrawingML objects**. [`diagrams.py`](../pbip_documenter/docx_render/diagrams.py) builds `wpg:wgp` groups containing `wps:wsp` shapes, text boxes and connector definitions. This differs fundamentally from generating a screenshot/PNG and inserting it into a Word page.
 
 | Diagram | Source and dynamic generation | Word representation |
 | :-- | :-- | :-- |
-| **Semantic-model relationships** | [\`schema.py\`](../pbip_documenter/analysis/schema.py) selects connected tables and relationships, places each filtered table's star, then creates actual boxes and attached connectors | Native grouped DrawingML shapes and relationship lines |
-| **End-to-end data lineage** | [\`lineage.py\`](../pbip_documenter/analysis/lineage.py) reads the Power Query code for which source or query feeds which staging query and table, and draws only those links; the ones that do not fit the columns are listed below the figure | Native Word shapes, labels and connectors |
-| **Report-page wireframes** | [\`wireframe.py\`](../pbip_documenter/docx_render/wireframe.py) derives visual zones, types and proportional layouts from PBIR geometry | Native Word shapes and text, not a pasted page capture |
+| **Semantic-model relationships** | [`schema.py`](../pbip_documenter/analysis/schema.py) selects connected tables and relationships, places each filtered table's star, then creates actual boxes and attached connectors | Native grouped DrawingML shapes and relationship lines |
+| **End-to-end data lineage** | [`lineage.py`](../pbip_documenter/analysis/lineage.py) reads the Power Query code for which source or query feeds which staging query and table, and draws only those links; what would take more than three figures becomes a compact table | Native Word shapes, labels and connectors; a Word table for very large models |
+| **Report-page wireframes** | [`wireframe.py`](../pbip_documenter/docx_render/wireframe.py) derives visual zones, types and proportional layouts from PBIR geometry | Native Word shapes and text, not a pasted page capture |
 
 **Relationship figures:** [`analysis/schema.py`](../pbip_documenter/analysis/schema.py) draws an overview matrix and one star per filtered table. Each relationship is drawn once, in the star of its "from" table, with the filtering tables in a column on either side; lines of one side share a trunk, so they cannot cross or run through a box. Tables without a telling name get their kind from their side of the relationships. A figure holds 20 tables and a document 12 figures; anything beyond is counted below them and is always in the Relationships table. CI renders four invented models of 6 to 160 tables and Contoso with [`ci_relationship_figures.py`](../scripts/ci_relationship_figures.py).
 
@@ -95,6 +95,6 @@ This keeps documentation claims proportionate to available evidence.
 
 ## Generated-output documentation
 
-The [gallery](EXAMPLES.md) is sourced from actual DOCX PDF rendering in [a CI run](https://github.com/analienx/pbidocumenter/actions/runs/51309558425). Each screenshot is mapped to its source Word file and original PDF page in [the provenance manifest](images/showcase-provenance.json). This prevents attractive but disconnected mock screenshots from becoming misleading documentation.
+The [gallery](EXAMPLES.md) is sourced from actual DOCX PDF rendering in [a CI run](https://github.com/analienx/pbidocumenter/actions/runs/51312886884). Each screenshot is mapped to its source Word file and original PDF page in [the provenance manifest](images/showcase-provenance.json). This prevents attractive but disconnected mock screenshots from becoming misleading documentation.
 
 **Full product code review:** [2026-10-30 independent review and release-readiness gaps](FULL_PRODUCT_CODE_REVIEW_2026-10-30.md).

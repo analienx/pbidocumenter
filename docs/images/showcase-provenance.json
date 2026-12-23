@@ -1,8 +1,8 @@
 {
   "fixture": "examples/contoso-retail",
   "fixture_git_tree": "83b9de165570af104829192330a8be9cac38c415",
-  "github_workflow_run": "51309558425",
-  "source_commit": "d065ea75737ff61ab327a6843c25cb5ebc1102cb",
+  "github_workflow_run": "51312886884",
+  "source_commit": "e603ec5349cb2629b5067cc90e77a4dd80bbf2a1",
   "render_engine": "LibreOffice PDF from installed-wheel DOCX CI",
   "screenshot_truth": "Full pages: unmodified PDF renders; detail crops: original rendered page pixels; hero: decorative layout composed from real Word excerpts, not a Power BI Desktop screenshot.",
   "inventory": {
@@ -13,8 +13,8 @@
     "visuals_verified": 54
   },
   "pdf_sha256": {
-    "contoso-default.pdf": "5c9c14b8b3f5de6b09850ff78fd358ecd527692b720e926f387e361b4b70b2dd",
-    "contoso-full.pdf": "f6448da9265d93b27b6a58c4112e5fb5c773b3bf601ae950766bee738e2a6e64"
+    "contoso-default.pdf": "3cf3ccaed68b5cac1dd913150cb2969778503fa8c8aea9b9dbccd08a738413e7",
+    "contoso-full.pdf": "3febb538b6c67e2994da1a25208fa1893bf51976c76a7f1770dfd0808b27c501"
   },
   "images": {
     "showcase/contents.jpg": {
@@ -65,7 +65,7 @@
         4,
         18
       ],
-      "sha256": "aba068b421e12752a61df58f3209a477e385c671af5cabeb4afce4da046b53a4"
+      "sha256": "f6738eaa5609cbccd923979cd00b07b9222f4f732e7dd93b9c52ef257b77da73"
     },
     "social-preview.png": {
       "note": "Decorative layout composed from real generated Word-page crops",
@@ -73,7 +73,7 @@
         4,
         18
       ],
-      "sha256": "b6511455025e47827d6a0f6145826ce2d7155bde72da1b2db34ecc3da46f00a0"
+      "sha256": "300d8f64b098f25a13d3c37da238083fcd8315b72f4e2b3ed8e1d26f5b191845"
     },
     "showcase/detail-lineage.jpg": {
       "note": "Authentic source-page crop",
@@ -94,19 +94,19 @@
     "docs/samples/Contoso-Retail-full.docx": {
       "mode": "full",
       "format": "docx",
-      "sha256": "7fc84be6eee98404396971f5068734762d4bc88829adcb4a4eb34ec5e16dc06b",
-      "byte_size": 117460
+      "sha256": "ccd48591d13564fdd1bbad920708aed94dd19556a3145ee9954352250d37b419",
+      "byte_size": 117459
     },
     "docs/samples/Contoso-Retail-concise.docx": {
       "mode": "default",
       "format": "docx",
-      "sha256": "5bede17d7154a4e9ba05ce59312c3dc4badecdf006aeaf799868dc069cb944be",
-      "byte_size": 106787
+      "sha256": "22775bf07474939e70e9c6f8675ff0b70a99fd176c2008dc955a0536465da908",
+      "byte_size": 106788
     },
     "docs/samples/Contoso-Retail-full.pdf": {
       "mode": "full",
       "format": "pdf",
-      "sha256": "f6448da9265d93b27b6a58c4112e5fb5c773b3bf601ae950766bee738e2a6e64",
+      "sha256": "3febb538b6c67e2994da1a25208fa1893bf51976c76a7f1770dfd0808b27c501",
       "byte_size": 866038
     }
   }
