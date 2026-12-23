@@ -309,9 +309,9 @@ def _dml_connector(
     _dsub(_dsub(ln, "a", "solidFill"), "a", "srgbClr", val=color)
     if dashed:
         _dsub(ln, "a", "prstDash", val="sysDash")
-    if end_arrow:
+    if start_arrow:  # DrawingML calls the first point of a line its head
         _dsub(ln, "a", "headEnd", type="triangle", w="med", len="med")
-    if start_arrow:
+    if end_arrow:
         _dsub(ln, "a", "tailEnd", type="triangle", w="med", len="med")
     _dsub(sp, "wps", "bodyPr")
     return sp

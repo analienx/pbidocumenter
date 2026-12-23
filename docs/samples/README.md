@@ -6,19 +6,19 @@ These are **actual PBIP Documenter outputs**, permanently included in this repos
 
 | File | Why download it | Size |
 | :-- | :-- | --: |
-| [**Contoso-Retail-full.docx**](Contoso-Retail-full.docx) | Full editable Word technical specification | 79.3 KB |
-| [**Contoso-Retail-concise.docx**](Contoso-Retail-concise.docx) | Shorter editable Word design specification | 68.4 KB |
-| [**Contoso-Retail-full.pdf**](Contoso-Retail-full.pdf) | Browse the complete full output in GitHub without Word | 890 KB |
+| [**Contoso-Retail-full.docx**](Contoso-Retail-full.docx) | Full editable Word technical specification | 97 KB |
+| [**Contoso-Retail-concise.docx**](Contoso-Retail-concise.docx) | Shorter editable Word design specification | 86 KB |
+| [**Contoso-Retail-full.pdf**](Contoso-Retail-full.pdf) | Browse the complete full output in GitHub without Word | 896 KB |
 
-The files come from the same successful [GitHub-hosted generation and rendering run](https://github.com/analienx/pbidocumenter/actions/runs/41021358575) as the [screenshots](../EXAMPLES.md). Source commit: [`750cedc`](https://github.com/analienx/pbidocumenter/commit/750cedccd5b6041a744fe4399d48b3bcd71796f6).
+The files come from the same successful [GitHub-hosted generation and rendering run](https://github.com/analienx/pbidocumenter/actions/runs/51299778135) as the [screenshots](../EXAMPLES.md). Source commit: [`3eea901`](https://github.com/analienx/pbidocumenter/commit/3eea901bda2638bda393fb2da93b8e2042b6d3d8).
 
 ## Integrity checks
 
 | File | SHA-256 |
 | :-- | :-- |
-| `Contoso-Retail-full.docx` | `331b7cbdce84feb33722a72ae69148795d0aa0f27d6a05deeacb1706f981deaf` |
-| `Contoso-Retail-concise.docx` | `f6386b6ea0dfe08efac7e69261b1e24c0beb29a43dc329735fd2f26dd42ae999` |
-| `Contoso-Retail-full.pdf` | `3b7fab1986f5c33ac4cac77fa6db60f25acec1e0bdf774a3bd1581c118d272e9` |
+| `Contoso-Retail-full.docx` | `eccdf2ae0674fc7c7d83a22e090194a434e7a822a2016558f1b6ee90ed3b22ac` |
+| `Contoso-Retail-concise.docx` | `c020e787bfda0580b70b7d672e8e9b302c5f95bec68cd1228c3389215f907cc4` |
+| `Contoso-Retail-full.pdf` | `068bfb93c804c53928f066a6d2b7474906e716992771c3bfb8163361a8d97bc3` |
 
 CI checks that all committed files match the hashes in [the evidence manifest](../images/showcase-provenance.json), including the original render PDF. They must be updated together when the generator changes.
 

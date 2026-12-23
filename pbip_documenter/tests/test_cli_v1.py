@@ -272,3 +272,55 @@ def test_a_crash_while_rendering_still_answers_in_json_and_leaves_no_debris(
     assert second["outputs"] == []
     assert document.read_bytes() == before, "the previous document must survive a failed run"
     assert not list(out.rglob(".pbipdoc-*")), "no temporary file may be left behind"
+
+
+def test_a_batch_that_crashes_midway_still_reports_what_it_wrote(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from pbip_documenter import cli
+    from pbip_documenter.tests.helpers import mini_project
+
+    for name in ("Alpha", "Beta"):
+        mini_project(tmp_path / "src", name)
+    real = cli.build_doc
+
+    def explode_for_beta(summary: Any, *args: Any, **kwargs: Any) -> Any:
+        if summary["project_name"] == "Beta":
+            raise RuntimeError("render failed")
+        return real(summary, *args, **kwargs)
+
+    monkeypatch.setattr(cli, "build_doc", explode_for_beta)
+    command = ["generate", str(tmp_path / "src"), "--output-dir"]
+    code, result = call_json(capsys, [*command, str(tmp_path / "out"), "--json"])
+    assert code == 5 and [d["code"] for d in result["diagnostics"]] == ["UNEXPECTED_ERROR"]
+    assert [Path(p).parent.name for p in result["outputs"]] == ["Alpha"] and len(result["artifacts"]) == 1
+
+    assert bootstrap.main([*command, str(tmp_path / "text")]) == 5
+    text = capsys.readouterr().out
+    assert "Saved" in text and "1 document saved before the failure" in text
+
+
+def test_previous_and_fresh_contradict_each_other(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    code, result = call_json(
+        capsys, ["generate", str(FIXTURE), "--fresh", "--previous", str(tmp_path / "old.docx"), "--json"])
+    assert code == 2 and result["diagnostics"][0]["code"] == "ARGUMENT_INVALID"
+
+
+def test_no_overwrite_works_where_hard_links_do_not(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """exFAT sticks and some network shares: the finished document used to be thrown away with a bare OSError."""
+    import os
+
+    from pbip_documenter.cli_artifacts import publish
+
+    def unsupported(*_: Any) -> None:
+        raise OSError(1, "Operation not permitted")
+
+    monkeypatch.setattr(os, "link", unsupported)
+    source, target = tmp_path / "source", tmp_path / "target"
+    source.write_bytes(b"new")
+    publish(source, target, no_overwrite=True)
+    assert target.read_bytes() == b"new"
+    target.write_bytes(b"somebody else's")
+    with pytest.raises(FileExistsError):
+        publish(source, target, no_overwrite=True)
+    assert target.read_bytes() == b"somebody else's"

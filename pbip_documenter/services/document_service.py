@@ -33,6 +33,7 @@ from pbip_documenter.docx_render.pagination import (
     should_page_break,
     usable_page_height_in,
 )
+from pbip_documenter.docx_render.styles import match_column_grid
 from pbip_documenter.docx_render.tables import (
     _OBS_CARD_COUNTER,
     _section_break_after_table,
@@ -48,6 +49,7 @@ from pbip_documenter.docx_render.template import (
     _set_header_ids,
     _update_template_header,
     mark_toc_dirty,
+    rebuild_contents,
 )
 from pbip_documenter.docx_render.typography import (
     _remove_unnecessary_breaks,
@@ -1172,7 +1174,7 @@ def build_doc(
         doc,
         ["Table", "Role", "Storage Mode", "Columns", "Measures", "Hidden", "Data Category"],
         trows,
-        [2600, 1200, 900, 700, 700, 800, 1000],
+        [3400, 1400, 1200, 1000, 1000, 900, 1134],
         compact=True,
         repeat_header=True,
         title="Table inventory",
@@ -1826,9 +1828,11 @@ def build_doc(
         compact=True,
     )
 
+    match_column_grid(doc)  # before the owner's own tables are carried in: those keep their layout
     continuity.finish(doc)
     if template_path:  # the header repeats the IDs, so it must follow the carried-forward owner value
         _set_header_ids(doc, continuity.field_text(doc, "doc.id"), continuity.field_text(doc, "doc.cmdb_id"))
     _remove_unnecessary_breaks(doc)
     bookmark_navigation_targets(doc)
+    rebuild_contents(doc)
     return doc

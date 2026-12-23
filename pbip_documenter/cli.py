@@ -15,13 +15,13 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from pbip_documenter.cli_artifacts import file_sha256
-from pbip_documenter.cli_validation import logo_problem, source_fingerprint, template_problem
+from pbip_documenter.cli_artifacts import file_sha256, publish
+from pbip_documenter.cli_validation import REMEDIATION_HINTS, logo_problem, source_fingerprint, template_problem
 from pbip_documenter.config import VERSION
 from pbip_documenter.continuity import package
-from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan
+from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan, open_in_word
 from pbip_documenter.dependencies import augmentation_enabled
-from pbip_documenter.discovery import find_projects
+from pbip_documenter.discovery import find_projects, same_output_folder
 from pbip_documenter.docx_render.template import ASSETS, LOGO_SUFFIXES
 from pbip_documenter.services.document_service import build_doc
 from pbip_documenter.ui import Console, plural, review_block
@@ -138,7 +138,6 @@ def generate_project_document(
     doc = build_doc(summary, mode, logo_path, template_path, augmentation=augmentation, continuity=ctx)
     counts = plan.report()["contributions"] if plan.inherit else None
 
-    op.parent.mkdir(parents=True, exist_ok=True)
     if no_overwrite and op.exists():
         return GenerationOutcome(
             exit_code=2,
@@ -149,7 +148,16 @@ def generate_project_document(
 
     # Save into the destination directory and publish atomically. Failed
     # generation must not replace the previously valid specification.
-    fd, temporary_path = tempfile.mkstemp(prefix=".pbipdoc-", suffix=".docx", dir=op.parent)
+    try:
+        op.parent.mkdir(parents=True, exist_ok=True)
+        fd, temporary_path = tempfile.mkstemp(prefix=".pbipdoc-", suffix=".docx", dir=op.parent)
+    except OSError as error:
+        return GenerationOutcome(
+            exit_code=2,
+            output=op,
+            error_code="OUTPUT_DIRECTORY_INVALID",
+            error_message=f"Cannot write to {op.parent}: {error.strerror or error}",
+        )
     os.close(fd)
     try:
         doc.save(temporary_path)
@@ -184,20 +192,14 @@ def generate_project_document(
                 error_code="STAMP_FAILED",
                 error_message=f"Could not embed continuity data in {op.name}",
             )
-        if no_overwrite:
-            # Atomic no-clobber publish on the same filesystem. The hard
-            # link fails if another process created the output meanwhile.
-            try:
-                os.link(temporary_path, op)
-            except FileExistsError:
-                return GenerationOutcome(
-                    exit_code=2,
-                    output=op,
-                    error_code="OUTPUT_EXISTS",
-                    error_message=f"Output was created during generation: {op}",
-                )
-        else:
-            os.replace(temporary_path, op)
+        publish(Path(temporary_path), op, no_overwrite=no_overwrite)
+    except FileExistsError:
+        return GenerationOutcome(
+            exit_code=2,
+            output=op,
+            error_code="OUTPUT_EXISTS",
+            error_message=f"Output was created during generation: {op}",
+        )
     except PermissionError:
         return GenerationOutcome(
             exit_code=2,
@@ -211,6 +213,13 @@ def generate_project_document(
     return GenerationOutcome(exit_code=0, output=op, counts=counts)
 
 
+def _refuse(con: Console, code: str, message: str, indent: int = 0) -> None:
+    """One coded error line, and what to do about it."""
+    con.error(f"{' ' * indent}ERROR [{code}]: {message}")
+    if hint := REMEDIATION_HINTS.get(code):
+        con.line(" " * (indent + 2) + con.paint("Next:", "dim") + " " + hint)
+
+
 def main(argv: Sequence[str] | None = None) -> typing.Any:
     """
     Main entry point for the CLI.
@@ -219,7 +228,8 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     in the specified reports directory.
     """
     ap = argparse.ArgumentParser(description="Generate PBI Design Spec .docx from PBIP")
-    ap.add_argument("reports_dir", nargs="?", default=None, help="One PBIP project folder, or a folder holding project folders (searched up to 3 levels deep). Default: ./Reports")
+    ap.add_argument("reports_dir", nargs="?", default=None, help="One PBIP project folder, or a folder holding "
+                    "project folders (searched up to 3 levels deep). Default: ./Reports")
     ap.add_argument(
         "--mode",
         choices=["default", "full"],
@@ -236,8 +246,10 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     ap.add_argument("--logo", type=str, default=None, help="Path to logo image for document header")
     ap.add_argument("--template", "-t", type=str, default=None, help="Path to Word template (.docx)")
     ap.add_argument("--no-overwrite", action="store_true", help="Refuse to replace an existing DOCX")
-    ap.add_argument("--previous", type=Path, default=None, help="Previous generated DOCX to carry owner content from")
-    ap.add_argument("--fresh", action="store_true", help="Ignore any previous document; generate version 1.0")
+    lineage = ap.add_mutually_exclusive_group()
+    lineage.add_argument("--previous", type=Path, default=None,
+                         help="Previous generated DOCX to carry owner content from")
+    lineage.add_argument("--fresh", action="store_true", help="Ignore any previous document; generate version 1.0")
     ap.add_argument("--force", action="store_true", help="Regenerate even when source and settings are unchanged")
     ap.add_argument("--document-version", default=None, help="Explicit document version, for example 2.0")
     ap.add_argument("--expect-source-sha256", default=None, help=argparse.SUPPRESS)
@@ -260,7 +272,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
               ("--logo", logo_problem(Path(logo_path))) if logo_path else None]
     for argument, problem in [c for c in checks if c]:
         if problem:
-            con.error(f"ERROR [{problem['code']}]: {problem['message']} ({argument})")
+            _refuse(con, problem["code"], f"{problem['message']} ({argument})")
             return 2
     if not (template_path and os.path.isfile(template_path)):
         template_path = None
@@ -283,48 +295,48 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     con.line()
 
     if not REPORTS_DIR.is_dir():
-        con.error(f"ERROR [PATH_NOT_FOUND]: Reports folder not found at {REPORTS_DIR}")
+        _refuse(con, "PATH_NOT_FOUND", f"Reports folder not found at {REPORTS_DIR}")
         return 2
 
     valid_projects, skipped = find_projects(REPORTS_DIR)
     if not valid_projects:
-        con.error(f"ERROR [NO_PROJECTS]: No PBIP projects found in {REPORTS_DIR}")
+        _refuse(con, "NO_PROJECTS", f"No PBIP projects found in {REPORTS_DIR}")
         return 2
     for name in skipped:
-        con.line("  " + con.paint("skipped", "dim") + f" {name}")
+        con.line("  " + con.paint("skipped", "dim") + f" {name}  " + con.paint("(not a PBIP project)", "dim"))
+
+    explicit = Path(args.output).expanduser() if args.output else None
+    previous = args.previous.expanduser() if args.previous else None
+    if explicit and explicit.suffix.lower() != ".docx":
+        _refuse(con, "OUTPUT_INVALID", "Word output filename must end with .docx")
+        return 2
 
     # Never replace a user-supplied Word template with generated output.
     # Regular reruns to the same output DOCX remain supported.
-    if args.output and template_path and Path(args.output).expanduser().resolve() == Path(template_path).resolve():
-        con.error("ERROR [TEMPLATE_OUTPUT_COLLISION]: --output must not overwrite the Word template "
-                  "specified by --template.")
+    if explicit and template_path and explicit.resolve() == Path(template_path).resolve():
+        _refuse(con, "TEMPLATE_OUTPUT_COLLISION", "--output must not overwrite the Word template "
+                "specified by --template.")
         return 2
 
-    if args.output and len(valid_projects) > 1:
-        con.error("ERROR [MULTIPLE_PROJECTS]: --output is a single DOCX filename, but multiple valid "
-                  "projects were found.")
-        print("Run once per project with --output, or omit --output to generate separate files.")
+    if len(valid_projects) > 1 and (explicit or previous):
+        _refuse(con, "MULTIPLE_PROJECTS", f"{'--output' if explicit else '--previous'} needs a single project, "
+                f"but {len(valid_projects)} were found.")
         return 2
 
-    if args.previous and len(valid_projects) > 1:
-        con.error("ERROR [MULTIPLE_PROJECTS]: --previous requires a single project, but multiple valid "
-                  "projects were found.")
+    if clash := same_output_folder(valid_projects):
+        _refuse(con, "DUPLICATE_OUTPUT", clash)
         return 2
-
-    if not args.output:
-        seen_dirs: set[str] = set()
-        for proj in valid_projects:
-            key = proj.name.casefold() if sys.platform == "win32" else proj.name
-            if key in seen_dirs:
-                con.error(f"ERROR [DUPLICATE_OUTPUT]: Multiple projects resolve to the same output folder: {proj.name}")
-                return 2
-            seen_dirs.add(key)
 
     generated = 0
-    extraction_failures = 0
+    failures: list[tuple[str, int]] = []  # one project that cannot be documented does not stop the others
     for proj in valid_projects:
         con.line("  " + con.paint(proj.name, "bold"))
-        summary = build_project_summary(proj)
+        try:
+            summary = build_project_summary(proj)
+        except Exception as error:
+            _refuse(con, "GENERATION_FAILED", f"Could not read {proj.name}: {type(error).__name__}: {error}", indent=2)
+            failures.append((proj.name, 5))
+            continue
         extraction_errors = [
             warning for warning in (summary.get("report") or {}).get("warnings", [])
             if str(warning).startswith("ERROR:")
@@ -332,19 +344,20 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         if extraction_errors:
             for warning in extraction_errors:
                 print(f"  {warning}")
-            con.error("  ERROR [PBIR_INVALID]: Invalid PBIR source definitions; refusing an incomplete "
-                      "specification.")
-            extraction_failures += 1
+            _refuse(con, "PBIR_INVALID", "Invalid PBIR source definitions; refusing an incomplete "
+                    "specification.", indent=2)
+            failures.append((proj.name, 3))
             continue
+        for warning in proj.warnings:
+            con.line("    " + con.paint(f"Note: {warning}", "yellow"))
         con.line("    " + con.paint("Completeness", "dim") + f"   {summary.get('completeness', {}).get('score', '?')}")
 
-        explicit = Path(args.output) if args.output else None
         try:
             plan = make_plan(
                 project_name=proj.name, summary=summary, source_sha256=source_fingerprint(proj), mode=args.mode,
                 template=Path(template_path) if template_path else None, logo=Path(logo_path) if logo_path else None,
                 search_dir=explicit.parent if explicit else Path.cwd() / "Exported Documents" / proj.name,
-                explicit_output=explicit, previous=args.previous, fresh=args.fresh, force=args.force,
+                explicit_output=explicit, previous=previous, fresh=args.fresh, force=args.force,
                 document_version=args.document_version,
             )
             if plan.status != "current":
@@ -352,8 +365,13 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                 if blocked:
                     raise blocked
         except ContinuityError as error:
-            con.error(f"  ERROR [{error.code}]: {error.message}")
-            return 2
+            _refuse(con, error.code, error.message, indent=2)
+            failures.append((proj.name, 2))
+            continue
+        except Exception as error:
+            _refuse(con, "GENERATION_FAILED", f"Could not plan {proj.name}: {type(error).__name__}: {error}", indent=2)
+            failures.append((proj.name, 5))
+            continue
         op = plan.output
         if plan.status == "current":
             con.line(f"    {con.paint(con.glyph('ok'), 'green')} Already up to date (version {plan.version})")
@@ -363,6 +381,9 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         if plan.previous:
             con.line(f"    Continuing from version {plan.previous.version} {con.glyph('arrow')} {plan.version}"
                      + con.paint(f"  ({plan.previous.path.name})", "dim"))
+            if open_in_word(plan.previous.path):
+                con.line("    " + con.paint("WARNING [PREDECESSOR_OPEN]: The previous document is open in Word; "
+                                            "unsaved edits are not carried", "yellow"))
         con.line(f"    Building the {args.mode} document...")
 
         try:
@@ -378,11 +399,13 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                 expect_previous_sha256=args.expect_previous_sha256,
             )
         except Exception as error:  # a double-clicked build must explain itself, not show a traceback
-            con.error(f"ERROR [GENERATION_FAILED]: Could not build {op.name}: {type(error).__name__}: {error}")
-            return 5
+            _refuse(con, "GENERATION_FAILED", f"Could not build {op.name}: {type(error).__name__}: {error}", indent=2)
+            failures.append((proj.name, 5))
+            continue
         if outcome.exit_code != 0:
-            con.error(f"ERROR [{outcome.error_code}]: {outcome.error_message}")
-            return outcome.exit_code
+            _refuse(con, str(outcome.error_code), str(outcome.error_message), indent=2)
+            failures.append((proj.name, outcome.exit_code))
+            continue
         counts = outcome.counts
         if counts and (counts["carried"] or counts["needs_review"] or counts["not_carried"]):
             con.line(f"    Carried {plural(counts['carried'], 'owner contribution')} {con.glyph('dot')} "
@@ -394,13 +417,13 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         review_block(con, plan.report().get("review_items", []))
         con.line()
 
-    if not generated:
-        con.error(f"ERROR [NO_PROJECTS]: No valid PBIP projects found in {REPORTS_DIR}")
-        return 2
-    if extraction_failures:
-        con.error(f"ERROR [PBIR_INVALID]: {extraction_failures} project(s) contained malformed PBIR source "
-                  "definitions.")
-        return 3
+    if failures:
+        con.line()
+        con.error(f"  {con.glyph('fail')} {plural(len(failures), 'project')} not documented: "
+                  + ", ".join(name for name, _ in failures))
+        if generated:
+            con.line(f"  {con.paint(con.glyph('ok'), 'green')} {plural(generated, 'project')} documented or up to date")
+        return failures[0][1]
     con.line(f"  {con.paint(con.glyph('ok'), 'green')} {con.paint('Done', 'bold')}   "
              f"{plural(generated, 'project')} {con.glyph('dot')} {time.perf_counter() - started:.1f} s")
     return 0

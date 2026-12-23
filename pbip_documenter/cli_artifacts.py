@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import os
@@ -20,6 +21,30 @@ def file_sha256(path: Path) -> str:
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def publish(temporary: Path, target: Path, *, no_overwrite: bool) -> None:
+    """Move a finished file into place; with ``no_overwrite`` an existing target raises FileExistsError."""
+    mask = os.umask(0)
+    os.umask(mask)
+    with contextlib.suppress(OSError):  # some shares refuse it; the document matters more than its mode
+        os.chmod(temporary, 0o666 & ~mask)  # temporary files are private to their owner; a finished one is not
+    if not no_overwrite:
+        os.replace(temporary, target)
+        return
+    try:
+        os.link(temporary, target)  # atomic: fails if another process created the target meanwhile
+    except FileExistsError:
+        raise
+    except OSError:  # USB sticks (FAT, exFAT) and some network shares have no hard links
+        content = temporary.read_bytes()
+        with target.open("xb") as stream:
+            try:
+                stream.write(content)
+            except OSError:
+                stream.close()
+                target.unlink(missing_ok=True)
+                raise
 
 
 def manifest_path(docx: Path) -> Path:
@@ -55,9 +80,6 @@ def write_manifest(path: Path, content: dict[str, Any], *, no_overwrite: bool = 
             stream.write("\n")
             stream.flush()
             os.fsync(stream.fileno())
-        if no_overwrite:
-            os.link(temporary, path)
-        else:
-            os.replace(temporary, path)
+        publish(Path(temporary), path, no_overwrite=no_overwrite)
     finally:
         Path(temporary).unlink(missing_ok=True)

@@ -32,7 +32,7 @@ from pbip_documenter.cli_validation import (
 )
 from pbip_documenter.config import VERSION
 from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan, open_in_word
-from pbip_documenter.discovery import find_projects
+from pbip_documenter.discovery import find_projects, same_output_folder
 from pbip_documenter.ui import Console, plural, review_block
 
 COMMANDS = {"generate", "validate", "inspect", "doctor"}
@@ -56,6 +56,9 @@ def _parser() -> argparse.ArgumentParser:
     parser = _Parser(
         prog="pbip-documenter",
         description="Generate and validate source-grounded Power BI Word documentation.",
+        epilog="Short form: 'pbip-documenter PROJECT_FOLDER [--mode full] [-o spec.docx]' generates directly, and "
+               "'pbip-documenter' alone documents every project in ./Reports. "
+               "'pbip-documenter generate --help' lists the generation options.",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION}")
     sub = parser.add_subparsers(dest="command", required=True, parser_class=_Parser)
@@ -65,7 +68,8 @@ def _parser() -> argparse.ArgumentParser:
             "validate": "Check source integrity and report parser diagnostics",
             "inspect": "Read safe model and report metadata without document generation",
         }[command])
-        p.add_argument("reports_dir", nargs="?", default=None, help="One PBIP project folder, or a folder holding project folders (searched up to 3 levels deep). Default: ./Reports")
+        p.add_argument("reports_dir", nargs="?", default=None, help="One PBIP project folder, or a folder holding "
+                       "project folders (searched up to 3 levels deep). Default: ./Reports")
         p.add_argument("--strict", action="store_true", help="Treat parser uncertainty warnings as validation failures")
         p.add_argument("--json", action="store_true", help="Emit one JSON result on stdout (all diagnostics included)")
         if command == "generate":
@@ -77,8 +81,10 @@ def _parser() -> argparse.ArgumentParser:
             p.add_argument("--dry-run", action="store_true", help="Preview destinations without writing files")
             p.add_argument("--no-overwrite", action="store_true", help="Reject existing documents or manifests")
             p.add_argument("--manifest", action="store_true", help="Write source and DOCX SHA-256 evidence beside output")
-            p.add_argument("--previous", type=Path, help="Previous generated DOCX to carry owner content from")
-            p.add_argument("--fresh", action="store_true", help="Ignore any previous document; generate version 1.0")
+            lineage = p.add_mutually_exclusive_group()
+            lineage.add_argument("--previous", type=Path, help="Previous generated DOCX to carry owner content from")
+            lineage.add_argument("--fresh", action="store_true",
+                                 help="Ignore any previous document; generate version 1.0")
             p.add_argument("--force", action="store_true", help="Regenerate even if source and settings are unchanged")
             p.add_argument("--document-version", help="Explicit document version, for example 2.0")
         elif command == "inspect":
@@ -93,10 +99,13 @@ def _discover(raw: str | None) -> tuple[list[PbipProject], list[dict[str, str]]]
     root = _resolve_reports_dir(raw)
     if not root.is_dir():
         return [], [diagnostic("PATH_NOT_FOUND", "error", "Project path is not a readable directory", str(root))]
-    projects, _skipped = find_projects(root)
+    projects, skipped = find_projects(root)
     if not projects:
         return [], [diagnostic("NO_PROJECTS", "error", "No PBIP/PBIR projects found", str(root))]
-    return projects, []
+    if not skipped:
+        return projects, []
+    names = ", ".join(skipped[:10]) + (f" and {len(skipped) - 10} more" if len(skipped) > 10 else "")
+    return projects, [diagnostic("FOLDER_SKIPPED", "info", f"Not a PBIP project, skipped: {names}")]
 
 
 _T0 = time.perf_counter()  # reset when a command starts; the footer reports the time since
@@ -157,6 +166,8 @@ def _footer(con: Console, payload: dict[str, Any], elapsed: float) -> None:
             bits.append(con.paint(f"{review} to review", "yellow"))
         if payload.get("dry_run"):
             bits.append("dry run, no files written")
+    if not ok and payload.get("outputs"):
+        bits.append(f"{plural(len(payload['outputs']), 'document')} saved before the failure")
     if payload["command"] == "doctor":
         bits.append(plural(len(payload.get("checks", [])), "check"))
     bits.append(f"{elapsed:.1f} s")
@@ -192,9 +203,9 @@ def _format(payload: dict[str, Any], *, json_output: bool) -> None:
         if index:
             con.line()
         con.line(_heading(con, item["project"], item["valid"], entry, show_plan=ok))
-        if ok and entry and entry["status"] != "current":
+        if entry and entry["status"] != "current":  # also after a failure: what was saved before it is on disk
             if payload.get("dry_run"):
-                path = planned[index] if len(planned) == len(payload["projects"]) else None
+                path = planned[index] if ok and len(planned) == len(payload["projects"]) else None
             else:
                 path = next(written, None)
             if path:
@@ -234,7 +245,7 @@ def _preflight(
     command: str, args: argparse.Namespace
 ) -> tuple[list[PbipProject], list[dict[str, Any]], list[dict[str, str]], int, list[dict[str, Any]]]:
     projects, discovery = _discover(args.reports_dir)
-    if discovery:
+    if not projects:
         return [], [], discovery, EXIT_USAGE, []
     results: list[dict[str, Any]] = []
     summaries: list[dict[str, Any]] = []
@@ -249,7 +260,7 @@ def _preflight(
             validation["source_sha256"] = source_fingerprint(project)
         results.append(validation)
     code = EXIT_VALIDATION if any(not item["valid"] for item in results) else EXIT_OK
-    return projects, results, [], code, summaries
+    return projects, results, discovery, code, summaries
 
 
 def _generation_paths(projects: list[PbipProject], args: argparse.Namespace) -> list[str]:
@@ -320,6 +331,8 @@ def _argument_problems(args: argparse.Namespace, projects: list[PbipProject]) ->
         problems.append(diagnostic("MULTIPLE_PROJECTS", "error", "--output requires exactly one project"))
     if args.previous and len(projects) > 1:
         problems.append(diagnostic("MULTIPLE_PROJECTS", "error", "--previous requires exactly one project"))
+    if clash := same_output_folder(projects):
+        problems.append(diagnostic("DUPLICATE_OUTPUT", "error", clash))
     if args.template and (problem := template_problem(args.template)):
         problems.append(problem)
     logo = _resolved_logo(args)
@@ -341,8 +354,6 @@ def _output_problems(
         template = args.template.expanduser().resolve()
         if any(Path(path) == template for path in paths):
             problems.append(diagnostic("TEMPLATE_OUTPUT_COLLISION", "error", "Output must not replace the input template"))
-    if len({str(Path(path)).casefold() if sys.platform == "win32" else path for path in paths}) != len(paths):
-        problems.append(diagnostic("DUPLICATE_OUTPUT", "error", "Multiple projects resolve to the same output path"))
     if args.no_overwrite:
         current = {path for path, plan in zip(paths, plans, strict=False) if plan.status == "current"}
         for path in paths:
@@ -379,18 +390,21 @@ def _run_generate(
         if plan.status == "current":
             continue
         document = Path(raw_path)
-        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
-            outcome = cli.generate_project_document(
-                project,
-                summary,
-                plan,
-                mode=args.mode,
-                logo_path=logo_path,
-                template_path=template_path,
-                no_overwrite=args.no_overwrite,
-                expect_source_sha256=result["source_sha256"],
-                expect_previous_sha256=plan.previous.sha256 if plan.previous else None,
-            )
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                outcome = cli.generate_project_document(
+                    project,
+                    summary,
+                    plan,
+                    mode=args.mode,
+                    logo_path=logo_path,
+                    template_path=template_path,
+                    no_overwrite=args.no_overwrite,
+                    expect_source_sha256=result["source_sha256"],
+                    expect_previous_sha256=plan.previous.sha256 if plan.previous else None,
+                )
+        except Exception as error:  # the documents already written must still be reported
+            return EXIT_INTERNAL, outputs, [_unexpected(error, args, project.name)], artifacts
         if outcome.exit_code:
             code_name = outcome.error_code or "GENERATION_FAILED"
             message = outcome.error_message or f"Generation failed for {project.name}"
@@ -404,13 +418,23 @@ def _run_generate(
             mode=args.mode, parser=result["parser"]
         )
         record["document_version"] = plan.version
+        artifacts.append(record)
+        outputs.append(str(document.resolve()))  # it is on disk, whatever happens to its manifest
         if args.manifest:
             sidecar = manifest_path(document)
-            write_manifest(sidecar, record, no_overwrite=args.no_overwrite)
+            try:
+                write_manifest(sidecar, record, no_overwrite=args.no_overwrite)
+            except OSError as error:
+                return EXIT_INTERNAL, outputs, [_unexpected(error, args, project.name)], artifacts
             record["manifest"] = str(sidecar.resolve())
-        artifacts.append(record)
-        outputs.append(str(document.resolve()))
     return EXIT_OK, outputs, [], artifacts
+
+
+def _unexpected(error: Exception, args: argparse.Namespace, project: str | None = None) -> dict[str, str]:
+    if not args.json:
+        traceback.print_exception(type(error), error, error.__traceback__)
+    return diagnostic("UNEXPECTED_ERROR", "error",
+                      f"Processing failed ({type(error).__name__}): {str(error)[:300]}", project)
 
 
 def _doctor(template: Path | None) -> dict[str, Any]:
@@ -502,12 +526,8 @@ def main(argv: Sequence[str] | None = None) -> int:
                if args.command == "generate" else {}),
         )
     except Exception as error:  # the contract promises a JSON result and an exit code, never a raw traceback
-        if not args.json:
-            traceback.print_exc()
         payload = _result(
-            args.command, EXIT_INTERNAL, projects=[], outputs=[],
-            diagnostics=[diagnostic("UNEXPECTED_ERROR", "error",
-                                    f"Processing failed ({type(error).__name__}): {str(error)[:300]}")],
+            args.command, EXIT_INTERNAL, projects=[], outputs=[], diagnostics=[_unexpected(error, args)],
         )
     _format(payload, json_output=args.json)
     return int(payload["exit_code"])

@@ -22,8 +22,9 @@ REMEDIATION_HINTS = {
     "OUTPUT_LOCKED": "Close the document in Word (or choose another --output) and rerun.",
     "PREDECESSOR_OPEN": "Save and close the previous document in Word, then rerun; unsaved edits cannot be read.",
     "UNEXPECTED_ERROR": "Rerun without --json to see the full traceback, and report it with the failing project layout.",
-    "PATH_NOT_FOUND": "Choose an existing local PBIP project folder.",
-    "NO_PROJECTS": "Pass a .pbip wrapper directory or a recognizable .Report / .SemanticModel project.",
+    "PATH_NOT_FOUND": "Pass the path of a PBIP project folder, or create a Reports folder here and put the project in it.",
+    "NO_PROJECTS": "Use the folder that holds <Name>.pbip, or a folder of such folders. A .pbix must first be saved "
+                   "as a Power BI project (.pbip) in Power BI Desktop.",
     "INVALID_PROJECT": "Check the PBIP project structure and required component folders.",
     "PBIR_INVALID": "Repair the named PBIR page or visual JSON, then rerun validate.",
     "PBIP_INVALID": "Repair the .pbip JSON file before generating.",
@@ -36,14 +37,19 @@ REMEDIATION_HINTS = {
     "SOURCE_EMPTY": "Restore the missing content of this required source file.",
     "TEMPLATE_NOT_FOUND": "Provide an existing .docx template or omit --template.",
     "LOGO_NOT_FOUND": "Provide an existing logo file or omit --logo.",
-    "MULTIPLE_PROJECTS": "Use --output-dir for batch generation or pass one project with --output.",
+    "MULTIPLE_PROJECTS": "Pass one project folder with --output or --previous, or omit them to document every project.",
+    "DUPLICATE_OUTPUT": "Rename one of the folders or run them one at a time. A folder whose name starts with a dot is "
+                        "not searched, which suits an archive.",
+    "OUTPUT_CONFLICT": "Keep one of the two options.",
+    "TEMPLATE_OUTPUT_COLLISION": "Choose another --output so the Word template is not replaced.",
     "OUTPUT_EXISTS": "Choose another path or remove --no-overwrite to replace the existing output.",
     "SOURCE_CHANGED": "Stop edits to the PBIP while generating, then retry.",
     "TEMPLATE_INVALID": "Choose a valid Word .docx template.",
     "LOGO_INVALID": "Choose a PNG, JPEG or supported raster logo.",
     "OUTPUT_INVALID": "Provide a filename ending in .docx.",
-    "OUTPUT_DIRECTORY_INVALID": "Choose an existing directory or a new path, not a file.",
+    "OUTPUT_DIRECTORY_INVALID": "Choose a folder you can write to (an existing folder or a new path, not a file).",
     "GENERATION_FAILED": "Nothing was published and the previous document is untouched. Fix the reason shown and rerun.",
+    "STAMP_FAILED": "Nothing was published. Try again without --template; if that works, the template is the cause.",
     "OUTPUT_MISSING": "The generator reported success but the file is missing or empty; rerun and check disk space.",
     "OUTPUT_EDITED": "Edited or non-generated Word files are never replaced: choose another --output or move the file.",
     "PREDECESSOR_AMBIGUOUS": "Pass --previous with the document to continue from, or --fresh to start a new lineage.",
@@ -69,8 +75,13 @@ def diagnostic(code: str, severity: str, message: str, file: str | None = None) 
     return item
 
 
+def _location(path: Path, project_root: Path) -> str:
+    """Relative path; a model kept beside a standalone .Report folder starts with ``..``."""
+    return os.path.relpath(path.resolve(), project_root)
+
+
 def _text(path: Path, project_root: Path, issues: list[dict[str, str]]) -> str | None:
-    location = str(path.relative_to(project_root)) if path.is_relative_to(project_root) else path.name
+    location = _location(path, project_root)
     try:
         content = path.read_text(encoding="utf-8-sig")
     except (OSError, UnicodeError):
@@ -137,12 +148,12 @@ def validate_project(project: PbipProject, *, strict: bool = False) -> tuple[dic
                 continue
             parsed = TmdlParser.parse_table(content)
             if not parsed.get("name"):
-                findings.append(diagnostic("TMDL_TABLE_UNPARSED", "error", "No recognized table declaration", str(table.relative_to(root))))
+                findings.append(diagnostic("TMDL_TABLE_UNPARSED", "error", "No recognized table declaration", _location(table, root)))
         relationships = definition / "relationships.tmdl"
         if relationships.is_file():
             content = _text(relationships, root, findings)
             if content and "relationship " in content and not TmdlParser.parse_relationships(content):
-                findings.append(diagnostic("TMDL_RELATIONSHIPS_UNPARSED", "error", "Relationship declarations could not be parsed", str(relationships.relative_to(root))))
+                findings.append(diagnostic("TMDL_RELATIONSHIPS_UNPARSED", "error", "Relationship declarations could not be parsed", _location(relationships, root)))
         for warning in model.get("parser_warnings") or []:
             findings.append(diagnostic("TMDL_PARSER_WARNING", "warning", str(warning)))
 
@@ -240,6 +251,18 @@ def template_problem(template: Path) -> dict[str, str] | None:
 def _source_files(project: PbipProject) -> list[Path]:
     """Collect supported PBIP sources, excluding artifacts and symlink escapes."""
     root = project.project_dir.resolve()
+    result = _sources_under(root)
+    model = project.semantic_model_dir.resolve() if project.semantic_model_dir else None
+    if model and not model.is_relative_to(root):  # beside a standalone .Report folder
+        result += _sources_under(model)
+    return sorted(result, key=lambda path: _posix(path, root))
+
+
+def _posix(path: Path, root: Path) -> str:
+    return os.path.relpath(path, root).replace(os.sep, "/")
+
+
+def _sources_under(root: Path) -> list[Path]:
     result: list[Path] = []
     for folder, subfolders, names in os.walk(root):
         # Prune hidden trees (.git above all) instead of walking them and filtering afterwards.
@@ -263,7 +286,7 @@ def _source_files(project: PbipProject) -> list[Path]:
                 if name != ".platform" and not reported:
                     continue
             result.append(path)
-    return sorted(result, key=lambda path: path.relative_to(root).as_posix())
+    return result
 
 
 def source_fingerprint(project: PbipProject) -> str:
@@ -271,7 +294,7 @@ def source_fingerprint(project: PbipProject) -> str:
     digest = hashlib.sha256()
     root = project.project_dir.resolve()
     for file in _source_files(project):
-        relative = file.relative_to(root).as_posix().encode("utf-8")
+        relative = _posix(file, root).encode("utf-8")
         # Length-delimited, so no combination of a file name and its content can imitate another pair.
         digest.update(f"{len(relative)}:{file.stat().st_size}:".encode())
         digest.update(relative)

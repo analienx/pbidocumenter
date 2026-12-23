@@ -1,5 +1,6 @@
 """Template loading and header manipulation."""
 
+import copy
 import typing
 from collections.abc import Iterator
 from pathlib import Path
@@ -74,6 +75,60 @@ def mark_toc_dirty(doc: typing.Any) -> bool:
                 break
             previous = previous.getprevious()
     return marked
+
+
+def rebuild_contents(doc: typing.Any) -> None:
+    """Fill the template's contents list with this document's own headings, linked to them.
+
+    Word rebuilds the list on opening, page numbers included. LibreOffice, PDF converters and previewers show what is
+    stored, which was the template's headings with the template's page numbers. The stored list has no page numbers:
+    only a layout engine knows them.
+    """
+    entries = [p for p in doc.element.body.iter(qn("w:p"))
+               if (p.style or "") in ("TOC1", "TOC2", "TOC3") and p.xpath("w:hyperlink/w:r/w:t")]
+    if not entries or any(p.xpath("w:r/w:fldChar[@w:fldCharType='end']") for p in entries[1:]):
+        return  # no list, or one whose field ends inside an entry: removing that entry would leave the field open
+    models = {p.style: p for p in reversed(entries)}
+    used = [int(m.get(qn("w:id")) or 0) for m in doc.element.body.iter(qn("w:bookmarkStart"))
+            if (m.get(qn("w:id")) or "").isdigit()]
+    next_id = max([*used, 16000]) + 1
+    fresh: list[typing.Any] = []
+    for heading in doc.paragraphs:
+        text = " ".join(heading.text.split())
+        if heading.style.name not in ("Heading 1", "Heading 2") or not text:
+            continue
+        name = f"_Toc{900000 + len(fresh)}"
+        start, end = OxmlElement("w:bookmarkStart"), OxmlElement("w:bookmarkEnd")
+        for mark in (start, end):
+            mark.set(qn("w:id"), str(next_id))
+        next_id += 1
+        start.set(qn("w:name"), name)
+        heading._p.insert(1 if heading._p.pPr is not None else 0, start)
+        start.addnext(end)
+
+        entry = copy.deepcopy(models.get("TOC" + heading.style.name[-1], entries[0]))
+        for name_id in [a for a in entry.attrib if a.endswith(("}paraId", "}textId"))]:
+            del entry.attrib[name_id]  # Word wants these unique
+        link = entry.find(qn("w:hyperlink"))
+        for child in list(entry):
+            if child is not link and child.tag != qn("w:pPr"):
+                entry.remove(child)
+        link.set(qn("w:anchor"), name)
+        label = link.xpath("w:r[w:t]")[0]
+        for child in list(link):
+            if child is not label:
+                link.remove(child)
+        label.find(qn("w:t")).text = text
+        fresh.append(entry)
+    if not fresh:
+        return
+    # The first entry's paragraph also holds the start of the contents field, so only its link is replaced.
+    first = entries[0]
+    first.replace(first.find(qn("w:hyperlink")), fresh[0].find(qn("w:hyperlink")))
+    for old in entries[1:]:
+        old.getparent().remove(old)
+    for entry in reversed(fresh[1:]):
+        first.addnext(entry)
 
 
 def _set_header_ids(doc: typing.Any, document_id: str, cmdb_id: str) -> None:

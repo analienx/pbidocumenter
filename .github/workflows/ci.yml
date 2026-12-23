@@ -40,6 +40,47 @@ jobs:
       - name: Install built wheel and verify CLI JSON and native DOCX
         run: python scripts/ci_cli_v1_smoke.py --install-wheel
 
+  windows-exe:
+    # The release builds this same file; only running it shows whether the frozen build still works.
+    name: Windows zip / double-click build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --upgrade pip pyinstaller
+      - run: python -m pip install .
+      - run: pyinstaller --noconfirm pbip_documenter.spec
+      - run: pwsh -File scripts/windows_bundle.ps1 -Exe dist/pbip_documenter.exe -Version 0.0.0
+      - name: Unzip, add a project, run it the way a user does
+        shell: pwsh
+        run: |
+          $app = Join-Path $env:RUNNER_TEMP "PBIP Documenter"
+          Expand-Archive dist/pbip-documenter-0.0.0-windows.zip -DestinationPath $app
+          Copy-Item -Recurse examples/contoso-retail (Join-Path $app "Reports")
+          Push-Location $app
+          # In a console window of its own, as a double-click opens it: the window has to outlive the run.
+          $window = Start-Process .\pbip_documenter.exe -PassThru
+          foreach ($i in 1..60) {
+            Start-Sleep 1
+            if (Get-ChildItem -Recurse "Exported Documents" -Filter *_v*.docx) { break }
+          }
+          Start-Sleep 8
+          if ($window.HasExited) { throw "The window closed by itself (exit code $($window.ExitCode))" }
+          taskkill /T /F /PID $window.Id
+          Remove-Item -Recurse "Exported Documents/*"
+          .\pbip_documenter.exe
+          if ($LASTEXITCODE) { throw "exe exited with $LASTEXITCODE" }
+          Pop-Location
+          # Started from another folder, as a shortcut or an elevated prompt does.
+          cmd /c "`"$app\PBIP Documenter - Full Mode.bat`" < NUL"
+          $made = Get-ChildItem -Recurse (Join-Path $app "Exported Documents") -Filter *.docx
+          $made | ForEach-Object { "$($_.Name)  $($_.Length)" }
+          foreach ($mode in "default", "full") {
+            if (-not ($made.Name -match "_${mode}_v")) { throw "No $mode document was written" }
+          }
+
   package:
     runs-on: ubuntu-latest
     steps:
@@ -86,4 +127,22 @@ jobs:
           name: contoso-rendered-word-review-evidence
           path: generated-render-evidence
           if-no-files-found: warn
+          retention-days: 7
+      # The committed samples change only when somebody downloads this artifact into docs/.
+      - name: Build the public samples and screenshots from this run
+        env:
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python -m pip install pillow
+          cp generated-documents/contoso-full.docx docs/samples/Contoso-Retail-full.docx
+          cp generated-documents/contoso-default.docx docs/samples/Contoso-Retail-concise.docx
+          cp generated-render-evidence/contoso-full.pdf docs/samples/Contoso-Retail-full.pdf
+          python scripts/build_readme_showcase.py --evidence-dir generated-render-evidence \
+            --run-id "$GITHUB_RUN_ID" --source-commit "$SOURCE_COMMIT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: contoso-public-samples
+          path: |
+            docs/samples
+            docs/images
           retention-days: 7

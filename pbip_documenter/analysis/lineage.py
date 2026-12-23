@@ -1,7 +1,9 @@
 """Data lineage diagram generation."""
 
 import math
+import re
 import typing
+from collections.abc import Collection, Container
 
 from pbip_documenter.analysis.connectors import _scan_all_sources
 from pbip_documenter.analysis.registries import table_role
@@ -14,7 +16,55 @@ from pbip_documenter.docx_render.diagrams import (
     _emu,
     _insert_diagram,
 )
-from pbip_documenter.docx_render.typography import page_break
+from pbip_documenter.docx_render.typography import body, page_break
+
+# A comment, a quoted identifier, text, a [Column] access, or a plain identifier: only identifiers can name a query.
+_M_TOKEN = re.compile(
+    r'''//[^\n]*|/\*.*?\*/|\#"((?:[^"]|"")*)"|"(?:[^"]|"")*"|\[[^\[\]"=,{}]*\]|([^\W\d][\w.]*)''', re.DOTALL)
+_M_ASSIGNS = re.compile(r"\s*=(?!>)")
+
+
+def _references(code: str, queries: Container[str]) -> set[str]:
+    """The queries an M expression uses. A step of the expression's own that has a query's name hides that query."""
+    used: set[str] = set()
+    own: set[str] = set()
+    for token in _M_TOKEN.finditer(code):
+        name = token.group(2) if token.group(1) is None else token.group(1).replace('""', '"')
+        if name is not None and name in queries:
+            (own if _M_ASSIGNS.match(code, token.end()) else used).add(name)
+    return used - own
+
+
+def _lineage_links(
+    expressions: list[dict[str, typing.Any]],
+    tables: list[dict[str, typing.Any]],
+    staging: list[str],
+    sources: dict[str, set[str]],
+) -> list[tuple[str, str]]:
+    """(from, to) for every source or query that feeds a staging query or a table, as the M code states it.
+
+    Functions and parameters are not in the diagram, so what they use counts as used by whoever calls them.
+    """
+    code = {str(e.get("name") or ""): str(e.get("expression") or "") for e in expressions}
+    loaded = [str(t.get("name") or "?") for t in tables]
+    for name, table in zip(loaded, tables, strict=True):
+        code[name] = "\n".join(str(p.get("m_expression") or "") for p in table.get("partitions") or [])
+    uses = {name: _references(text, code) for name, text in code.items()}
+    shown = {*staging, *loaded}
+    links: list[tuple[str, str]] = []
+    for name in [*staging, *loaded]:
+        feeding: set[str] = set()
+        through, pending = {name}, [name]
+        while pending:
+            for used in uses[pending.pop()] - through:
+                if used in shown:
+                    feeding.add(used)
+                else:
+                    through.add(used)
+                    pending.append(used)
+        links += [(label, name) for label, users in sources.items() if users & through]
+        links += [(query, name) for query in sorted(feeding)]
+    return links
 
 
 def _lineage_one_slice(
@@ -24,10 +74,11 @@ def _lineage_one_slice(
     tbl_slice: typing.Any,
     caption: typing.Any,
     part_label: typing.Any = None,
-    src_tbl_map: typing.Any = None,
+    links: Collection[tuple[str, str]] = (),
     tbl_pg_map: typing.Any = None,
-    pg_slice: typing.Any = None,
-) -> typing.Any:
+) -> set[tuple[str, str]]:
+    """Draw one figure and return the links it shows: those between neighbouring columns."""
+    drawn: set[tuple[str, str]] = set()
     E = _emu
     LW = E(6.5)
     BADGE_W = E(0.55)
@@ -43,7 +94,7 @@ def _lineage_one_slice(
     ]
     active = [(lbl, clr, data) for lbl, clr, data in PIPE if data]
     if not active:
-        return
+        return drawn
     n_cols = len(active)
     col_gap = E(0.28)
     pipe_w = LW - BADGE_W - E(0.12)
@@ -56,7 +107,8 @@ def _lineage_one_slice(
     if part_label:
         shapes.append(_dml_header_label(0, 0, LW, E(0.20), part_label, C.DGRAY))
     for i, (lbl, clr, _) in enumerate(active):
-        shapes.append(_dml_header_label(col_x[i], banner_h, col_bw, hdr_h, lbl, clr))
+        title_color = C.CHARCOAL if clr == C.MARIGOLD else clr  # yellow text on white is unreadable
+        shapes.append(_dml_header_label(col_x[i], banner_h, col_bw, hdr_h, lbl, title_color))
     shapes.append(_dml_header_label(badge_x, banner_h, BADGE_W, hdr_h, "# Pages", C.DGRAY))
     col_pts: list[typing.Any] = []
     col_lbls: list[typing.Any] = []
@@ -107,32 +159,14 @@ def _lineage_one_slice(
         llbls = col_lbls[ci]
         rpts = col_pts[ci + 1]
         rlbls = col_lbls[ci + 1]
-        lname = active[ci][0]
         rx_start = col_x[ci + 1]
-        if not rpts:
-            continue
-        cmap: dict[typing.Any, typing.Any] = {}
-        if lname == "Data Sources" and src_tbl_map:
-            for src_lbl in llbls:
-                for fn, tbl_set in src_tbl_map.items():
-                    if fn.split(".")[0].lower() in src_lbl.lower() or src_lbl.lower() in fn.split(".")[0].lower():
-                        cmap[src_lbl] = tbl_set
-                        break
-        elif lname == "Staging Queries":
-            cmap = {s: {s} for s in llbls}
-        connected = set()
-        if cmap:
-            for li, (lx, ly) in enumerate(lpts):
-                lbl = llbls[li] if li < len(llbls) else ""
-                for ri, (_, ry) in enumerate(rpts):
-                    if (rlbls[ri] if ri < len(rlbls) else "") in cmap.get(lbl, set()):
-                        shapes.append(_dml_connector(lx + ag, ly, rx_start - ag, ry))
-                        connected.add(li)
-        for li, (lx, ly) in enumerate(lpts):
-            if li not in connected:
-                ti = min(li, len(rpts) - 1)
-                shapes.append(_dml_connector(lx + ag, ly, rx_start - ag, rpts[ti][1]))
+        for left, (lx, ly) in zip(llbls, lpts, strict=True):
+            for right, (_, ry) in zip(rlbls, rpts, strict=True):
+                if (left, right) in links:
+                    shapes.append(_dml_connector(lx + ag, ly, rx_start - ag, ry))
+                    drawn.add((left, right))
     _insert_diagram(doc, shapes, LW, LH, caption)
+    return drawn
 
 
 def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> typing.Any:
@@ -141,7 +175,7 @@ def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> typing.Any:
     tables = sm.get("tables", [])
     pages = rpt.get("pages", [])
     all_sources_data = _scan_all_sources(sm.get("expressions", []), tables)
-    src_label_map: dict[typing.Any, typing.Any] = {}
+    src_label_map: dict[str, set[str]] = {}
     for s in all_sources_data:
         lbl = s["label"]
         srv = s["server"]
@@ -157,7 +191,7 @@ def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> typing.Any:
             if hint:
                 lbl = f"{lbl} ({hint})"
         display = lbl[:28]
-        src_label_map[display] = {n.replace("tbl:", "").replace("expr:", "") for n in s["table_names"]}
+        src_label_map.setdefault(display, set()).update(n.split(":", 1)[1] for n in s["table_names"])
     src_labels = list(src_label_map.keys())
     staging = [e["name"] for e in sm.get("expressions", []) if e.get("result_type") == "Table"]
     facts = [t for t in tables if table_role(t.get("name") or "") == "Fact"]
@@ -171,15 +205,17 @@ def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> typing.Any:
                 ent = f.get("entity", "")
                 if ent and ent != ".":
                     tbl_pg_map.setdefault(ent, set()).add(pg.get("display_name", "?"))
+    links = _lineage_links(sm.get("expressions", []), tables, staging, src_label_map)
+    drawn: set[tuple[str, str]] = set()
     max_rows = max(len(src_labels), len(staging) or 1, len(all_t), 1)
     if max_rows <= _LINEAGE_MAX_ROWS:
-        _lineage_one_slice(
+        drawn |= _lineage_one_slice(
             doc,
             src_labels,
             staging,
             all_t,
             caption="Figure 1 \u2014 Data lineage: source systems to loaded tables",
-            src_tbl_map=src_label_map,
+            links=set(links),
             tbl_pg_map=tbl_pg_map,
         )
     else:
@@ -200,14 +236,14 @@ def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> typing.Any:
             cap = f"Figure 1.{si + 1} \u2014 Data lineage part {si + 1}/{len(slices)}"
             if stbl:
                 cap += f" | tables: {tn}"
-            _lineage_one_slice(
+            drawn |= _lineage_one_slice(
                 doc,
                 ss,
                 st,
                 stbl,
                 caption=cap,
                 part_label=f"Lineage diagram \u2014 part {si + 1} / {len(slices)}",
-                src_tbl_map=src_label_map,
+                links=set(links),
                 tbl_pg_map=tbl_pg_map,
             )
             if si < len(slices) - 1:
@@ -223,3 +259,9 @@ def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> typing.Any:
             ("\u25a0 # Pages", C.SKY),
         ],
     )
+    rest: dict[str, list[str]] = {}
+    for left, right in links:
+        if (left, right) not in drawn:
+            rest.setdefault(left, []).append(right)
+    if rest:  # links that skip the staging column, stay within a column, or cross two parts of a split figure
+        body(doc, "Further links: " + "; ".join(f"{left} \u2192 {', '.join(names)}" for left, names in rest.items()) + ".")

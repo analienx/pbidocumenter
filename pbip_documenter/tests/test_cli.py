@@ -3,6 +3,8 @@
 import typing
 from pathlib import Path
 
+import pytest
+
 from copiloter import PbipProject, build_project_summary
 from pbip_documenter.cli import main
 
@@ -139,3 +141,59 @@ def test_legacy_cli_refuses_previous_in_batch_and_duplicate_nested_names(
     code = cli.main([str(dup)])
     assert code == 2
     assert "DUPLICATE_OUTPUT" in capsys.readouterr().out
+
+
+def test_without_a_path_the_reports_folder_of_the_working_directory_is_used(
+    tmp_path: Path, monkeypatch: typing.Any
+) -> None:
+    """An installed package looked beside itself, in site-packages, whatever the documentation said."""
+    from pbip_documenter import bootstrap
+    from pbip_documenter.tests.helpers import mini_project
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("PBIP_REPORTS", raising=False)
+    mini_project(tmp_path / "Reports", "Alpha")
+    assert bootstrap.main([]) == 0
+    assert len(list((tmp_path / "Exported Documents" / "Alpha").glob("*.docx"))) == 1
+
+
+@pytest.mark.parametrize("step", ["build_project_summary", "source_fingerprint", "build_doc"])
+def test_one_project_that_fails_does_not_stop_the_others(
+    tmp_path: Path, capsys: typing.Any, monkeypatch: typing.Any, step: str
+) -> None:
+    from pbip_documenter import cli
+    from pbip_documenter.tests.helpers import mini_project
+
+    monkeypatch.chdir(tmp_path)
+    for name in ("Alpha", "Beta", "Gamma"):
+        mini_project(tmp_path / "Reports", name)
+    real = getattr(cli, step)
+
+    def explode_for_beta(subject: typing.Any, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        if (subject["project_name"] if isinstance(subject, dict) else subject.name) == "Beta":
+            raise RuntimeError("it failed")
+        return real(subject, *args, **kwargs)
+
+    monkeypatch.setattr(cli, step, explode_for_beta)
+    assert cli.main([]) == 5
+    out = capsys.readouterr().out
+    assert "ERROR [GENERATION_FAILED]" in out and "1 project not documented: Beta" in out and "Next:" in out
+    assert sorted(p.parent.name for p in (tmp_path / "Exported Documents").rglob("*.docx")) == ["Alpha", "Gamma"]
+
+
+def test_the_historical_command_refuses_an_output_that_is_not_docx(tmp_path: Path, capsys: typing.Any) -> None:
+    assert main([str(EXAMPLE_DIR), "--output", str(tmp_path / "spec.pdf")]) == 2
+    assert "OUTPUT_INVALID" in capsys.readouterr().out and not list(tmp_path.iterdir())
+
+
+def test_only_a_window_opened_for_the_run_waits_for_a_key(tmp_path: Path, monkeypatch: typing.Any) -> None:
+    from pbip_documenter import bootstrap
+
+    waited: list[bool] = []
+    monkeypatch.chdir(tmp_path)  # no Reports folder: the error is what the owner has to be able to read
+    monkeypatch.delenv("PBIP_REPORTS", raising=False)
+    monkeypatch.setattr(bootstrap, "_wait_for_key", lambda: waited.append(True))
+    assert bootstrap.main(["--version"]) == 0 and not waited
+    monkeypatch.setattr(bootstrap, "_owns_console", lambda: True)
+    monkeypatch.setattr("copiloter.SCRIPT_DIR", tmp_path)
+    assert bootstrap.main([]) == 2 and waited == [True]

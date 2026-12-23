@@ -3,8 +3,34 @@
 from __future__ import annotations
 
 import sys
+import time
 import typing
 from collections.abc import Sequence
+
+_PAUSE_SECONDS = 300  # an unattended run in its own console must end by itself
+
+
+def _owns_console() -> bool:
+    """Whether this window was opened for this run alone (double-click, shortcut, dropped folder) and closes with it."""
+    if sys.platform != "win32":
+        return False
+    if not getattr(sys, "frozen", False) or not (sys.stdin and sys.stdin.isatty() and sys.stdout.isatty()):
+        return False
+    import ctypes
+
+    # The one-file build is two processes, its launcher and itself. A third one is the shell or .bat that started it.
+    return 0 < ctypes.windll.kernel32.GetConsoleProcessList((ctypes.c_uint * 8)(), 8) <= 2
+
+
+def _wait_for_key() -> None:
+    if sys.platform != "win32":
+        return
+    import msvcrt
+
+    print("\n  Press any key to close this window...", flush=True)
+    deadline = time.monotonic() + _PAUSE_SECONDS
+    while not msvcrt.kbhit() and time.monotonic() < deadline:
+        time.sleep(0.1)
 
 
 def main(argv: Sequence[str] | None = None) -> typing.Any:
@@ -14,5 +40,16 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     for stream in (sys.stdout, sys.stderr):  # a project name a legacy console cannot encode must not crash a run
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
-    result = cli_main(argv)
+    own_window = _owns_console()
+    try:
+        result = cli_main(argv)
+    except Exception:
+        if not own_window:
+            raise
+        import traceback
+
+        traceback.print_exc()
+        result = 5
+    if own_window:  # otherwise the window vanishes with the result, and with any error
+        _wait_for_key()
     return result if isinstance(result, int) else 0

@@ -198,7 +198,7 @@ def obs_card(doc: typing.Any, title: typing.Any, detail: typing.Any, accent: typ
         r.font.name = FONT
         r.font.size = Pt(10)
         r.font.bold = True
-        r.font.color.rgb = C.rgb(C.WHITE)
+        r.font.color.rgb = C.rgb(C.CHARCOAL if accent == C.MARIGOLD else C.WHITE)  # white on yellow is unreadable
         _set_w(cc, CONTENT_W)
         _shading(cc, C.SUBTLE)
         _margins(cc, 70, 70, 160, 120)
