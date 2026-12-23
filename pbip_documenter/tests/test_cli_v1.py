@@ -295,7 +295,7 @@ def test_a_batch_that_crashes_midway_still_reports_what_it_wrote(
     assert code == 5 and [d["code"] for d in result["diagnostics"]] == ["UNEXPECTED_ERROR"]
     assert [Path(p).parent.name for p in result["outputs"]] == ["Alpha"] and len(result["artifacts"]) == 1
 
-    assert cli_v1.main([*command, str(tmp_path / "text")]) == 5
+    assert bootstrap.main([*command, str(tmp_path / "text")]) == 5
     text = capsys.readouterr().out
     assert "Saved" in text and "1 document saved before the failure" in text
 
