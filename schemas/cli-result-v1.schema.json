@@ -354,6 +354,9 @@
       },
       "type": "array"
     },
+    "placeholder_logo": {
+      "type": "boolean"
+    },
     "projects": {
       "items": {
         "$ref": "#/$defs/project"

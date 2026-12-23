@@ -18,6 +18,7 @@ from docx.oxml.ns import qn
 
 from pbip_documenter import bootstrap, cli
 from pbip_documenter.continuity import package
+from pbip_documenter.continuity import plan as plan_module
 from pbip_documenter.continuity.fields import Place, content_text, locate, regions, section_hashes
 from pbip_documenter.continuity.transfer import notice, transfer
 from pbip_documenter.docx_render.tables import _add_hyperlink
@@ -743,3 +744,154 @@ def test_older_documents_without_anchors_tolerate_renumbering_but_report_real_re
     report = only(second)
     assert field(Path(second["outputs"][0]), PURPOSE) == "Owner purpose."
     assert report["not_located_fields"] == ["Refresh schedule"] and report["contributions"]["not_located"] == 1
+
+
+def _report_project(root: Path, name: str, logical_id: str) -> Path:
+    """A project whose report has an identifier, which is what lets a renamed folder be recognised."""
+    folder = mini_project(root, name)
+    report = folder / "Sales.Report"
+    pages = report / "definition" / "pages"
+    pages.mkdir(parents=True)
+    (pages / "pages.json").write_text('{"pageOrder": []}', encoding="utf-8")
+    (report / "definition" / "report.json").write_text("{}", encoding="utf-8")
+    (report / "definition.pbir").write_text('{"version": "4.0"}', encoding="utf-8")
+    (report / ".platform").write_text(json.dumps({
+        "metadata": {"type": "Report", "displayName": "Sales"}, "config": {"logicalId": logical_id},
+    }), encoding="utf-8")
+    return folder
+
+
+def _older_release(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(plan_module, "VERSION", "6.1.2")
+    monkeypatch.setattr(plan_module, "OUTPUT_CHANGED_IN", (6, 1, 0))
+
+
+def test_a_plain_run_after_an_upgrade_refreshes_the_document_once(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "out"
+    with monkeypatch.context() as older:
+        _older_release(older)
+        _, first = gen(capsys, project, out)
+        v10 = Path(first["outputs"][0])
+        edit(v10, v10, {OWNER: ["Jane Owner"], SCOPE: ["European retail only."]})
+        assert only(gen(capsys, project, out)[1])["status"] == "current"
+    before = v10.read_bytes()
+    code, second = gen(capsys, project, out)
+    v11 = Path(second["outputs"][0])
+    assert code == 0 and v11.name.endswith("_v1.1.docx") and v10.read_bytes() == before
+    assert [d["code"] for d in second["diagnostics"]] == ["LAYOUT_REFRESHED"]
+    assert only(second)["review_items"] == [] and field(v11, OWNER) == "Jane Owner"
+    history = Document(str(v11)).tables[-1]
+    assert any("source unchanged" in cell.text for row in history.rows for cell in row.cells)
+    assert only(gen(capsys, project, out)[1])["status"] == "current"
+
+
+def test_a_real_document_of_the_previous_release_is_refreshed_by_a_plain_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The published 6.1.2 sample, filled in by an owner: landscape pages, old tables and all."""
+    contoso = Path(__file__).resolve().parents[2] / "examples" / "contoso-retail"
+    out = tmp_path / "out"
+    v10 = out / "contoso-retail" / "contoso-retail_DesignSpecification_full_v1.0.docx"
+    v10.parent.mkdir(parents=True)
+    values = {OWNER: ["Jane Owner"], CMDB: ["CI-4711"], REFRESH: ["Daily 06:00"], PURPOSE: ["Monitor profit."],
+              SCOPE: ["European retail only."]}
+    edit(LEGACY.with_name("contoso_full_6.1.2.docx"), v10, values)
+    doc = Document(str(v10))
+    chapter = next(p for p in doc.paragraphs if p.text.startswith("2. ") and "Solution" in p.text
+                   and str(p.style and p.style.name).startswith("Heading"))
+    chapter.insert_paragraph_before("Glossary", style="Heading 2")
+    chapter.insert_paragraph_before("GM means gross margin.")
+    doc.save(str(v10))
+    before = v10.read_bytes()
+
+    code, result = gen(capsys, contoso, out, "--mode", "full")
+    v11 = Path(result["outputs"][0])
+    assert code == 0 and v11.name == "contoso-retail_DesignSpecification_full_v1.1.docx"
+    assert [d["code"] for d in result["diagnostics"]] == ["LAYOUT_REFRESHED"]
+    report = only(result)
+    assert report["review_items"] == [] and report["contributions"]["not_carried"] == 0
+    assert {place: field(v11, place) for place in values} == {place: lines[0] for place, lines in values.items()}
+    text = [p.text for p in Document(str(v11)).paragraphs]
+    assert text.count("Glossary") == 1 and text.count("GM means gross margin.") == 1
+    assert not any("REVIEW:" in t or "local-only mode" in t for t in text)
+    assert v10.read_bytes() == before
+    assert only(gen(capsys, contoso, out, "--mode", "full")[1])["status"] == "current"
+
+
+def test_a_document_open_in_word_is_not_refreshed_behind_the_owners_back(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "out"
+    with monkeypatch.context() as older:
+        _older_release(older)
+        v10 = Path(gen(capsys, project, out)[1]["outputs"][0])
+    lock = v10.with_name("~$" + v10.name[2:])
+    lock.write_bytes(b"")
+    code, result = gen(capsys, project, out)
+    assert code == 0 and only(result)["status"] == "current" and result["outputs"] == []
+    assert "LAYOUT_NOT_REFRESHED" in [d["code"] for d in result["diagnostics"]]
+    lock.unlink()
+    assert len(gen(capsys, project, out)[1]["outputs"]) == 1
+
+
+def test_an_upgrade_never_turns_an_up_to_date_run_into_a_failure(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    target = tmp_path / "spec.docx"
+    out = tmp_path / "out"
+    with monkeypatch.context() as older:
+        _older_release(older)
+        gen(capsys, project, None, "--output", str(target))
+        edit(target, target, {OWNER: ["Jane Owner"]})
+        v10 = Path(gen(capsys, project, out)[1]["outputs"][0])
+    doc = Document(str(v10))
+    purpose = locate(regions(doc), PURPOSE)
+    assert purpose is not None
+    insertion, paragraph = OxmlElement("w:ins"), OxmlElement("w:p")
+    insertion.set(qn("w:id"), "1")
+    insertion.set(qn("w:author"), "Reviewer")
+    run = OxmlElement("w:r")
+    insertion.append(run)
+    paragraph.append(insertion)
+    purpose.replace([paragraph])
+    doc.save(str(v10))
+    for destination, args in ((None, ("--output", str(target))), (out, ())):
+        code, result = gen(capsys, project, destination, *args)
+        assert code == 0 and only(result)["status"] == "current" and result["outputs"] == []
+        assert [d["code"] for d in result["diagnostics"]] == ["LAYOUT_NOT_REFRESHED", "SOURCE_UNCHANGED"]
+
+
+def test_a_renamed_project_folder_keeps_its_document(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out, source = tmp_path / "out", tmp_path / "src"
+    old = _report_project(source, "Sales", "0f0f0f0f-1111-2222-3333-444444444444")
+    v10 = Path(gen(capsys, old, out)[1]["outputs"][0])
+    edit(v10, v10, {OWNER: ["Jane Owner"]})
+    renamed = old.rename(source / "Sales 2026")
+    add_table(renamed, "Budget")
+    code, moved = gen(capsys, renamed, out)
+    v11 = Path(moved["outputs"][0])
+    assert code == 0 and v11.parent.name == "Sales 2026" and v11.name.endswith("_v1.1.docx")
+    assert field(v11, OWNER) == "Jane Owner"
+    assert "PREDECESSOR_MOVED" in [d["code"] for d in moved["diagnostics"]]
+
+
+def test_a_copied_project_in_the_same_run_does_not_take_the_originals_document(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    out, source = tmp_path / "out", tmp_path / "src"
+    original = _report_project(source, "Sales", "0f0f0f0f-1111-2222-3333-444444444444")
+    gen(capsys, original, out)
+    shutil.copytree(original, source / "Sales copy")
+    _, both = gen(capsys, source, out)
+    assert {item["project"]: item["status"] for item in both["continuity"]} == {
+        "Sales": "current", "Sales copy": "initial"}
+
+
+def test_the_layout_release_is_never_ahead_of_the_package() -> None:
+    from pbip_documenter.version import __version__
+
+    assert tuple(int(part) for part in __version__.split(".")) >= plan_module.OUTPUT_CHANGED_IN

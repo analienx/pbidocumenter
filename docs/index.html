@@ -124,7 +124,7 @@ around, and each one is checkable before you install anything.</p>
 <h3>The diagrams are real Word objects, not pictures</h3>
 <p>Relationships, lineage and report wireframes are generated as DrawingML shapes, connectors and text. A reviewer
 can move a table box, re-route a connector or correct a label in Word, and the document is still a document. In the
-committed Contoso example: <strong>10 grouped diagrams, 264 native shape elements, 76 connector endpoint pairs and
+committed Contoso example: <strong>9 grouped diagrams, 109 native shape elements, 19 connector endpoint pairs and
 no diagram stored as a picture</strong> (the one image in the file is the header logo). On every change, CI checks that the installed package still draws native shapes
 with connected endpoints and embeds no diagram as a picture.</p>
 
@@ -138,7 +138,7 @@ real Microsoft Word — 21 owner-written areas, including links, bullets, tables
 across three consecutive versions.</p>
 
 <h3>Everything it claims, you can check</h3>
-<p>The full 27-page specification, the concise one and the rendered PDF are committed to the repository with their
+<p>The full 24-page specification, the concise one and the rendered PDF are committed to the repository with their
 SHA-256 hashes, generated from a recorded commit of a public sample — so the proof does not expire with a CI
 artifact. The screenshots are tied by hash to the fixture they came from. CI installs the wheel and compares the
 document back to the source inventories. Release artifacts are published only after the acceptance run for that
@@ -184,9 +184,9 @@ it from the repository URL.</p>
 <p>These were generated from the fictional <strong>Contoso Retail</strong> PBIP project that ships with the
 repository, and committed so the evidence does not expire:</p>
 <ul>
-  <li><a href="https://github.com/analienx/pbidocumenter/blob/main/docs/samples/Contoso-Retail-full.pdf">View the full 27-page specification (PDF)</a></li>
+  <li><a href="https://github.com/analienx/pbidocumenter/blob/main/docs/samples/Contoso-Retail-full.pdf">View the full 24-page specification (PDF)</a></li>
   <li><a href="https://github.com/analienx/pbidocumenter/raw/main/docs/samples/Contoso-Retail-full.docx">Download the editable full specification (.docx)</a> ·
-      <a href="https://github.com/analienx/pbidocumenter/raw/main/docs/samples/Contoso-Retail-concise.docx">concise 18-page version</a></li>
+      <a href="https://github.com/analienx/pbidocumenter/raw/main/docs/samples/Contoso-Retail-concise.docx">concise 15-page version</a></li>
   <li><a href="https://github.com/analienx/pbidocumenter/blob/main/docs/EXAMPLES.md">Browse the full-page screenshot gallery</a></li>
 </ul>
 <div class="pair">
@@ -199,8 +199,8 @@ repository, and committed so the evidence does not expire:</p>
     <figcaption>PBIR-derived report-page layout and bindings.</figcaption>
   </figure>
 </div>
-<p>The images above are only previews. In that Contoso document itself there are <strong>10 grouped diagrams,
-264 native shape elements, 76 connector endpoint pairs and
+<p>The images above are only previews. In that Contoso document itself there are <strong>9 grouped diagrams,
+109 native shape elements, 19 connector endpoint pairs and
 no diagram stored as a picture</strong>. Source-based acceptance for the example: 12 tables, 55 measures,
 19 relationships, 5 report pages, 54 visuals.</p>
 

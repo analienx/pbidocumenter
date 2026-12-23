@@ -6,20 +6,20 @@ Everything here is traceable to actual generated Contoso Retail documentation. *
 
 | Asset | What you're viewing |
 | :-- | :-- |
-| [`hero-product.png`](hero-product.png) | Editorial banner composed from **actual** Word model-lineage and PBIR-wireframe excerpts |
+| [`hero-product.png`](hero-product.png) | Editorial banner composed from **actual** Word model-relationship and PBIR-wireframe excerpts |
 | [`social-preview.png`](social-preview.png) | 1280×640 social banner using the same source screenshots |
 | [`showcase/detail-*.jpg`](showcase/) | **Cropped excerpts** of two rendered full document pages, for legibility in GitHub |
 | [`showcase/*.jpg`](showcase/) | Seven **full, unmodified PDF-page renders** plus the two excerpts |
 | [`showcase-provenance.json`](showcase-provenance.json) | Git tree, CI run, rendered PDF source pages, SHA-256 hashes and permanent sample checksums |
 
-**Source:** fictional public [Contoso Retail PBIP](../../examples/contoso-retail/). **Capture:** installed-package CI run [51299778135](https://github.com/analienx/pbidocumenter/actions/runs/51299778135), LibreOffice PDF conversion and PyMuPDF page extraction. The source diagrams were not recreated or retouched.
+**Source:** fictional public [Contoso Retail PBIP](../../examples/contoso-retail/). **Capture:** installed-package CI run [51309558425](https://github.com/analienx/pbidocumenter/actions/runs/51309558425), LibreOffice PDF conversion and PyMuPDF page extraction. The source diagrams were not recreated or retouched.
 
 The hero adds **presentation only**: typography, framing, background and image crops. It is not an application screenshot. The wireframe is a source-derived PBIR layout diagram, **not** a screenshot of a live Power BI dashboard.
 
 ## Reproduce and verify
 
 ```bash
-gh run download 51299778135 -R analienx/pbidocumenter \
+gh run download 51309558425 -R analienx/pbidocumenter \
   --name contoso-rendered-word-review-evidence \
   --dir /path/to/evidence
 

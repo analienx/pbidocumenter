@@ -14,7 +14,6 @@ from docx.shared import Pt
 from pbip_documenter.config import _COMPACT_ROWS_PER_PAGE, BEAUTIFY, CW, FONT, FONT_CODE, C
 from pbip_documenter.docx_render.styles import (
     _margins,
-    _no_borders,
     _set_borders,
     _set_table_borders,
     _set_w,
@@ -28,21 +27,33 @@ _OBS_CARD_COUNTER: list[typing.Any] = [0]
 
 def doc_control_table(doc: typing.Any, pairs: typing.Any) -> typing.Any:
     t = doc.add_table(rows=len(pairs), cols=2)
-    t.style = "Table Grid"
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    _set_table_borders(t)
     for i, (k, v) in enumerate(pairs):
         c0, c1 = t.rows[i].cells
-        _set_w(c0, 3312)
-        _set_w(c1, 6768)
-        _margins(c0, 40, 40, 80, 60)
-        _margins(c1, 40, 40, 60, 80)
-        _run(c0.paragraphs[0], str(k), size=9, bold=True, color=C.CHARCOAL)
-        val = str(v or "")
-        if val.startswith("[To be confirmed]") or val.startswith("[Enter"):
-            _run(c1.paragraphs[0], val, size=9, bold=True, color=C.RUBINE, italic=True)
-        else:
-            _run(c1.paragraphs[0], val, size=9, color=C.CHARCOAL)
+        _form_row(c0, c1, k)
+        _form_value(c1.paragraphs[0], v)
     return t
+
+
+def _form_row(label: typing.Any, value: typing.Any, text: typing.Any) -> None:
+    """One row of a two-column form: a shaded label, and an even space around both."""
+    _shading(label, C.HEAD)
+    _set_w(label, 3000)
+    _set_w(value, CW - 3000)
+    for cell in (label, value):
+        _margins(cell, 70, 70, 100, 80)
+        cell.paragraphs[0].paragraph_format.space_before = cell.paragraphs[0].paragraph_format.space_after = Pt(0)
+        cell.paragraphs[0].paragraph_format.line_spacing = 1.0
+    _run(label.paragraphs[0], str(text), size=9, bold=True, color=C.CHARCOAL)
+
+
+def _form_value(paragraph: typing.Any, value: typing.Any) -> None:
+    text = str(value or "")
+    if text.startswith(("[To be confirmed]", "[Enter")):  # what the owner still has to fill in
+        _run(paragraph, text, size=9, bold=True, color=C.RUBINE, italic=True)
+    else:
+        _run(paragraph, text, size=9, color=C.CHARCOAL)
 
 
 def kpi_strip(doc: typing.Any, metrics: typing.Any) -> typing.Any:
@@ -52,16 +63,16 @@ def kpi_strip(doc: typing.Any, metrics: typing.Any) -> typing.Any:
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     for i, m in enumerate(metrics):
         cell = t.rows[0].cells[i]
-        _shading(cell, m["color"])
         _set_w(cell, w)
-        _margins(cell, 100, 100, 80, 80)
-        _no_borders(cell)
+        _margins(cell, 90, 90, 80, 80)
+        _set_borders(cell, top=("single", 12, C.PACIFIC), bottom=("single", 4, C.LINE))
         p1 = cell.paragraphs[0]
-        p1.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        _run(p1, m["value"], size=14, bold=True, color=C.WHITE)
         p2 = cell.add_paragraph()
-        p2.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        _run(p2, m["label"], size=8, color=C.WHITE)
+        for p in (p1, p2):
+            p.alignment = WD_ALIGN_PARAGRAPH.CENTER
+            p.paragraph_format.space_before = p.paragraph_format.space_after = Pt(0)
+        _run(p1, m["value"], size=17, bold=True, color=C.PACIFIC)
+        _run(p2, m["label"], size=8, color=C.MUTED)
     return t
 
 
@@ -140,17 +151,10 @@ def prop_table(doc: typing.Any, pairs: typing.Any) -> typing.Any:
 
     t = doc.add_table(rows=len(pairs), cols=2)
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
+    _set_table_borders(t)
     for i, (k, v) in enumerate(pairs):
         c0, c1 = t.rows[i].cells
-        bg = C.SUBTLE if i % 2 == 0 else C.WHITE
-        for c in (c0, c1):
-            _shading(c, bg)
-            _set_borders(c, bottom=("single", 4, C.BLIGHT))
-        _set_w(c0, 3000)
-        _set_w(c1, CW - 3000)
-        _margins(c0, 50, 50, 120, 60)
-        _margins(c1, 50, 50, 60, 120)
-        _run(c0.paragraphs[0], str(k), size=9, bold=True, color=C.DGRAY)
+        _form_row(c0, c1, k)
 
         # Handle value - could be string, tuple (text, url), or list of either
         cell_paragraph = c1.paragraphs[0]
@@ -169,7 +173,7 @@ def prop_table(doc: typing.Any, pairs: typing.Any) -> typing.Any:
                 _add_hyperlink(cell_paragraph, link_text, url, size=9, color=C.PACIFIC)
             else:
                 # Plain text
-                _run(cell_paragraph, str(val or ""), size=9, color=C.CHARCOAL)
+                _form_value(cell_paragraph, val)
     return t
 
 
@@ -257,6 +261,7 @@ def data_table(
         tp = doc.add_paragraph()
         tp.paragraph_format.space_before = Pt(0)
         tp.paragraph_format.space_after = Pt(2)
+        tp.paragraph_format.keep_with_next = True
         tr = tp.add_run(title)
         tr.font.name = FONT
         tr.font.size = Pt(7.5)
@@ -267,7 +272,7 @@ def data_table(
     t.alignment = WD_TABLE_ALIGNMENT.CENTER
     _set_table_borders(t)
     htb = 20 if compact else 50
-    rtb = 10 if compact else 40
+    rtb = 24 if compact else 40
     plr = 40 if compact else 70
     fsz = (7 if BEAUTIFY else 8) if compact else 9
     hr = t.rows[0]
@@ -276,18 +281,18 @@ def data_table(
         trPr.append(OxmlElement("w:tblHeader"))
     for i, hdr in enumerate(headers):
         c = hr.cells[i]
-        _shading(c, C.PACIFIC)
+        _shading(c, C.HEAD)
+        _set_borders(c, bottom=("single", 8, C.PACIFIC))
         _set_w(c, ws[i])
         _margins(c, htb, htb, plr, plr)
         p = c.paragraphs[0]
         p.paragraph_format.space_before = p.paragraph_format.space_after = Pt(0)
         p.paragraph_format.line_spacing = 1.0
-        _run(p, hdr, size=fsz, bold=True, color=C.WHITE)
+        p.paragraph_format.keep_with_next = True  # never a heading row alone at the foot of a page
+        _run(p, hdr, size=fsz, bold=True, color=C.PACIFIC)
     for ri, row in enumerate(rows):
         for ci, val in enumerate(row):
             c = t.rows[ri + 1].cells[ci]
-            if ri % 2 == 1:
-                _shading(c, C.ALT)
             _set_w(c, ws[ci])
             _margins(c, rtb, rtb, plr, plr)
             p = c.paragraphs[0]

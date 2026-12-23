@@ -43,11 +43,31 @@ _AUTO_SHAPE_REGISTRY: list[typing.Any] = []
 _AUTO_SHAPE_ID = 50000
 _AUTO_CONNECTOR_ID = 80000
 _AUTO_DIAGRAM_ID = 90000
+_FIGURE = 0
+
+# (fill, border) for what a box stands for. Light fills take dark text, which is readable on all of them.
+TINT = {
+    "fact": ("E8EDF7", C.PACIFIC),
+    "dim": ("EAF6E8", "4E9F44"),
+    "date": ("FFF6D9", "D9A900"),
+    "plan": ("FCE8F2", C.RUBINE),
+    "helper": ("F1F3F5", "9AA3AE"),
+    "source": ("E5F5FC", C.SKY),
+    "staging": ("F1ECFA", "7E63B8"),
+}
+
+
+def next_figure() -> int:
+    """The next figure number of this document: every figure counts in one series."""
+    global _FIGURE
+    _FIGURE += 1
+    return _FIGURE
 
 
 def reset_diagram_state() -> None:
     """Reset per-document DrawingML counters and shape registry so repeated builds stay deterministic."""
-    global _AUTO_SHAPE_ID, _AUTO_CONNECTOR_ID, _AUTO_DIAGRAM_ID
+    global _AUTO_SHAPE_ID, _AUTO_CONNECTOR_ID, _AUTO_DIAGRAM_ID, _FIGURE
+    _FIGURE = 0
     _AUTO_SHAPE_REGISTRY.clear()
     _AUTO_SHAPE_ID = 50000
     _AUTO_CONNECTOR_ID = 80000
@@ -96,21 +116,6 @@ def _escape_dml(s: typing.Any) -> typing.Any:
         .replace(">", "&gt;")
         .replace('"', "&quot;")
     )
-
-
-def _box_edge_point(
-    cx: typing.Any, cy: typing.Any, hw: typing.Any, hh: typing.Any, tx: typing.Any, ty: typing.Any
-) -> typing.Any:
-    dx, dy = tx - cx, ty - cy
-    if dx == 0 and dy == 0:
-        return cx, cy
-    tc: list[typing.Any] = []
-    if dx:
-        tc.append(hw / abs(dx))
-    if dy:
-        tc.append(hh / abs(dy))
-    t = min(tc) if tc else 1
-    return int(cx + dx * t), int(cy + dy * t)
 
 
 def _dml_shape(
@@ -170,7 +175,8 @@ def _dml_shape(
             p = _dsub(tc, "w", "p")
             pPr = _dsub(p, "w", "pPr")
             _dsub(pPr, "w", "jc", **{_dns("w", "val"): "center"})
-            _dsub(pPr, "w", "spacing", **{_dns("w", "after"): "0", _dns("w", "before"): "0"})
+            _dsub(pPr, "w", "spacing", **{_dns("w", "after"): "0", _dns("w", "before"): "0",
+                                          _dns("w", "line"): "240", _dns("w", "lineRule"): "auto"})
             for rd in line.get("runs") or [line]:
                 r = _dsub(p, "w", "r")
                 rPr = _dsub(r, "w", "rPr")
@@ -303,7 +309,9 @@ def _dml_connector(
         xfrm.set("flipV", "1")
     _dsub(xfrm, "a", "off", x=str(min(x1, x2)), y=str(min(y1, y2)))
     _dsub(xfrm, "a", "ext", cx=str(abs(x2 - x1) or 1000), cy=str(abs(y2 - y1) or 1000))
-    g = _dsub(spPr, "a", "prstGeom", prst="straightConnector1" if route == "straight" else "curvedConnector3")
+    level = abs(y2 - y1) < 2000  # an elbow between two points of one height is a straight line
+    shape = "straightConnector1" if route == "straight" or level else "bentConnector3"
+    g = _dsub(spPr, "a", "prstGeom", prst=shape)
     _dsub(g, "a", "avLst")
     ln = _dsub(spPr, "a", "ln", w="12700")
     _dsub(_dsub(ln, "a", "solidFill"), "a", "srgbClr", val=color)
@@ -322,9 +330,13 @@ def _dml_connector(
 # Schema canvas height is intentionally kept below the physical page budget in schema.py.
 # Increasing the canvas too much can create blank/orphan pages even when XML compiles.
 def _insert_diagram(
-    doc: typing.Any, shapes: typing.Any, w: typing.Any, h: typing.Any, caption: typing.Any = None
+    doc: typing.Any, shapes: typing.Any, w: typing.Any, h: typing.Any, caption: typing.Any = None,
+    keep_with_caption: bool = False,
 ) -> typing.Any:
     p = doc.add_paragraph()
+    if keep_with_caption:  # only for figures well below a page in height: see the note below
+        p.paragraph_format.keep_with_next = True
+        p.paragraph_format.line_spacing = 1.0
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
     p.paragraph_format.space_before = Pt(0)
     p.paragraph_format.space_after = Pt(0)
@@ -338,7 +350,8 @@ def _insert_diagram(
     ee = etree.SubElement(inl, _dns("wp", "effectExtent"))
     for a in ("l", "t", "r", "b"):
         ee.set(a, "0")
-    etree.SubElement(inl, _dns("wp", "docPr"), id=str(_next_auto_diagram_id()), name="Diagram")
+    etree.SubElement(inl, _dns("wp", "docPr"), id=str(_next_auto_diagram_id()), name="Diagram",
+                     descr=str(caption or "Diagram"))
     gd = etree.SubElement(etree.SubElement(inl, _dns("a", "graphic")), _dns("a", "graphicData"))
     gd.set("uri", DML_NS["wpg"])
     wgp = etree.SubElement(gd, _dns("wpg", "wgp"))
@@ -360,8 +373,8 @@ def _insert_diagram(
     if caption:
         cp = doc.add_paragraph()
         cp.alignment = WD_ALIGN_PARAGRAPH.CENTER
-        cp.paragraph_format.space_before = Pt(1)
-        cp.paragraph_format.space_after = Pt(2)
+        cp.paragraph_format.space_before = Pt(4)
+        cp.paragraph_format.space_after = Pt(12 if keep_with_caption else 4)
         cr = cp.add_run(caption)
         cr.font.name = "Arial"
         cr.font.size = Pt(8)
@@ -369,13 +382,15 @@ def _insert_diagram(
         cr.font.color.rgb = C.rgb(C.DGRAY)
 
 
-def _diagram_legend(doc: typing.Any, items: typing.Any) -> typing.Any:
+def _diagram_legend(doc: typing.Any, items: typing.Any, note: str = "") -> typing.Any:
+    """Coloured squares with dark labels; items are (label, fill, border) and the border colour is shown."""
     p = doc.add_paragraph()
     p.alignment = WD_ALIGN_PARAGRAPH.CENTER
-    for label, color in items:
-        r = p.add_run(label + "  ")
+    parts = [part for label, _, border in items for part in (("\u25a0 ", border), (label + "    ", C.DGRAY))]
+    for text, color in [*parts, (note, C.DGRAY)]:
+        r = p.add_run(text)
         r.font.name = "Arial"
-        r.font.size = Pt(9)
+        r.font.size = Pt(8)
         r.font.color.rgb = C.rgb(color)
 
 

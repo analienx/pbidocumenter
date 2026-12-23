@@ -36,26 +36,13 @@ WIREFRAME_V2 = True  # Use v2 wireframe rendering engine
 # ═══════════════════════════════════════════════════════════════════════════
 # Layout Thresholds
 # ═══════════════════════════════════════════════════════════════════════════
-# SCHEMA DIAGRAM TUNING NOTES
-# These values control diagram volume and density, not physical placement.
-# - _SCHEMA_MAX_DIAGRAMS: hard cap for schema figures in the Word document.
-# - _SCHEMA_MAX_ANCHORS: number of focused anchor tables promoted from a connected component.
-# - _SCHEMA_FOCUS_MAX_NODES: maximum explicit table boxes in one focused diagram.
-# - _SCHEMA_EDGE_RENDER_LIMIT: maximum relationship lines drawn in one diagram.
-# If diagrams become too dense, lower _SCHEMA_FOCUS_MAX_NODES or _SCHEMA_EDGE_RENDER_LIMIT first.
-# If important areas are missing, increase _SCHEMA_MAX_ANCHORS or _SCHEMA_MAX_DIAGRAMS.
-# Physical layout, summary-card placement, legend sizing, and safe canvas height are tuned
-# in pbip_documenter/analysis/schema.py near the SCHEMA LAYOUT TUNING CONSTANTS block.
 _COMPACT_ROWS_PER_PAGE = 35  # Max rows before forcing page break
-_LINEAGE_MAX_ROWS = 20  # Max rows in lineage tables
-_SCHEMA_SCALE_THRESHOLD = 10  # Tables before schema scaling kicks in
-_SCHEMA_SIMPLIFY_THRESHOLD = 12  # Tables before schema simplification
-_SCHEMA_MAX_DIAGRAMS = 5  # Maximum schema figures rendered into the Word document
-_SCHEMA_MAX_ANCHORS = 5  # Max focused anchors promoted from a large connected component
-_SCHEMA_FOCUS_MAX_NODES = 20  # Max explicit nodes in a focused schema view
-_SCHEMA_SUMMARY_GROUPS = 3  # Max grouped summary cards shown beneath a focused schema
-_SCHEMA_EDGE_RENDER_LIMIT = 24  # Soft cap for rendered visible edges in a single schema view
-_SCHEMA_LANDSCAPE_MARGIN_CM = 1.20  # Margins for landscape schema pages
+_LINEAGE_MAX_ROWS = 10  # Boxes in one column of a lineage figure
+_LINEAGE_MAX_PARTS = 3  # More figures than this of one kind become one table
+_LINEAGE_MAX_LISTED = 30  # Names listed in one sentence below it
+_SCHEMA_MAX_DIAGRAMS = 12  # Relationship figures per document; what is left out is counted below them
+_SCHEMA_MATRIX_COLUMNS = 8  # Filtered tables in the overview matrix
+_SCHEMA_MATRIX_ROWS = 30  # Filtering tables in the overview matrix
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -83,6 +70,9 @@ class C:
         ALT:        Alternate row highlighting
         BORDER:     Table borders
         BLIGHT:     Light borders/dividers
+        LINE:       Hairlines in tables
+        HEAD:       Table header fill
+        MUTED:      Section numbers, tags and labels
         WHITE:      Pure white
 
     Semantic Colors:
@@ -111,6 +101,9 @@ class C:
     ALT = "EDF4FC"
     BORDER = "D0D0D0"
     BLIGHT = "EEEEEE"
+    LINE = "D5DBE5"  # hairlines in tables
+    HEAD = "EEF2F9"  # table header fill, with dark blue text
+    MUTED = "6B7686"  # section numbers, tags and labels
     WHITE = "FFFFFF"
 
     # Semantic colors

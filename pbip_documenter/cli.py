@@ -19,10 +19,17 @@ from pbip_documenter.cli_artifacts import file_sha256, publish
 from pbip_documenter.cli_validation import REMEDIATION_HINTS, logo_problem, source_fingerprint, template_problem
 from pbip_documenter.config import VERSION
 from pbip_documenter.continuity import package
-from pbip_documenter.continuity.plan import ContinuityError, Plan, check_replaceable, make_plan, open_in_word
+from pbip_documenter.continuity.plan import (
+    ContinuityError,
+    Plan,
+    check_replaceable,
+    make_plan,
+    open_in_word,
+    plan_notes,
+)
 from pbip_documenter.dependencies import augmentation_enabled
 from pbip_documenter.discovery import find_projects, same_output_folder
-from pbip_documenter.docx_render.template import ASSETS, LOGO_SUFFIXES
+from pbip_documenter.docx_render.template import ASSETS, LOGO_SUFFIXES, shows_placeholder_logo
 from pbip_documenter.services.document_service import build_doc
 from pbip_documenter.ui import Console, plural, review_block
 
@@ -73,8 +80,8 @@ def find_template(explicit: typing.Any = None) -> str | None:
 def find_logo(explicit: typing.Any = None) -> str | None:
     """The explicit logo, else a ``logo.png`` (or .jpg ...) left in the working folder or ``Templates``.
 
-    None means the built-in mark. Names are tried in a fixed order so the same folder always gives the same logo,
-    and the name is matched however it is capitalised, as Windows would.
+    None means the built-in NewCo placeholder. Names are tried in a fixed order so the same folder always gives the
+    same logo, and the name is matched however it is capitalised, as Windows would.
     """
     if explicit:
         return str(explicit)
@@ -250,7 +257,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     lineage.add_argument("--previous", type=Path, default=None,
                          help="Previous generated DOCX to carry owner content from")
     lineage.add_argument("--fresh", action="store_true", help="Ignore any previous document; generate version 1.0")
-    ap.add_argument("--force", action="store_true", help="Regenerate even when source and settings are unchanged")
+    ap.add_argument("--force", action="store_true", help="Write a new version even when nothing changed")
     ap.add_argument("--document-version", default=None, help="Explicit document version, for example 2.0")
     ap.add_argument("--expect-source-sha256", default=None, help=argparse.SUPPRESS)
     ap.add_argument("--expect-previous-sha256", default=None, help=argparse.SUPPRESS)
@@ -280,8 +287,10 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         where = Path(logo_path).parent.resolve()
         source = "" if args.logo else f"  (found in {'this folder' if where == Path.cwd() else where})"
         logo_note = Path(logo_path).name + source
+    elif not shows_placeholder_logo(template_path, None):
+        logo_note = "as in the template"
     else:
-        logo_note = "built-in mark  (your own: --logo file, or save logo.png in this folder)"
+        logo_note = "NewCo placeholder  (your own: --logo file, or save logo.png in this folder)"
     con.facts(
         [
             ("Template", Path(template_path).name if template_path else "none (building from scratch)"),
@@ -358,7 +367,8 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                 template=Path(template_path) if template_path else None, logo=Path(logo_path) if logo_path else None,
                 search_dir=explicit.parent if explicit else Path.cwd() / "Exported Documents" / proj.name,
                 explicit_output=explicit, previous=previous, fresh=args.fresh, force=args.force,
-                document_version=args.document_version,
+                document_version=args.document_version, no_overwrite=args.no_overwrite,
+                others=[p.name for p in valid_projects],
             )
             if plan.status != "current":
                 blocked = check_replaceable(plan.output, no_overwrite=args.no_overwrite)
@@ -373,6 +383,8 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
             failures.append((proj.name, 5))
             continue
         op = plan.output
+        for _, note in plan_notes(plan):
+            con.line("    " + con.paint(f"Note: {note}", "dim"))
         if plan.status == "current":
             con.line(f"    {con.paint(con.glyph('ok'), 'green')} Already up to date (version {plan.version})")
             con.line("    " + con.paint(str(op), "dim") + "\n")

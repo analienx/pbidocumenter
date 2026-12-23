@@ -397,16 +397,21 @@ def test_the_lineage_diagram_draws_no_invented_link_and_points_downstream() -> N
     insert_lineage_diagram(doc, {"semantic_model": LINEAGE_MODEL, "report": {"pages": []}})
     lines = list(doc.element.body.iter("{http://schemas.openxmlformats.org/drawingml/2006/main}ln"))
     arrows = [end for line in lines for end in line if end.tag.endswith(("headEnd", "tailEnd"))]
-    assert [end.tag.rsplit("}", 1)[1] for end in arrows] == ["tailEnd", "tailEnd"]  # source > staging > table
-    [note] = [p.text for p in doc.paragraphs if p.text.startswith("Further links")]
-    assert "Dim Site" in note and "stgUnused" not in note and "Fact Alone" not in note
+    assert [end.tag.rsplit("}", 1)[1] for end in arrows] == ["tailEnd"] * 3  # source > staging > table, source > table
+    text = [p.text for p in doc.paragraphs]
+    assert [t for t in text if t.startswith("Figure")] == [
+        "Figure 1 \u2014 Data lineage: tables loaded through staging queries",
+        "Figure 2 \u2014 Data lineage: tables loaded straight from their source"]
+    assert "No source or staging query was detected for: Fact Alone." in text
+    assert "Staging queries that no table uses: stgUnused." in text
+    assert not any(t.startswith("Further links") for t in text)
 
 
 def test_previewers_that_size_columns_by_the_grid_see_the_intended_widths() -> None:
     doc = build_doc({"semantic_model": LINEAGE_MODEL, "report": {"pages": []}, "project_name": "Sales"}, "default")
     table = next(t for t in doc.tables if t.cell(0, 0).text == "Solution / Report Name")
     grid = [int(c.get(qn("w:w"))) for c in table._tbl.tblGrid.findall(qn("w:gridCol"))]
-    assert grid == [3312, 6768]
+    assert grid == [3000, 7034]
 
 
 def test_the_stored_contents_list_names_and_links_the_real_headings() -> None:

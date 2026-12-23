@@ -46,17 +46,14 @@ def _pick_rep_field(fields: typing.Any, vt: typing.Any) -> typing.Any:
     }
 
     def _lbl(f: typing.Any) -> typing.Any:
-        ent = (f.get("entity", "") or "").strip()
         prop = (f.get("property", "") or "").strip()
-        if not prop or prop == ".":
-            return None
-        return f"{ent}.{prop}"[:28] if ent and ent != "." else prop[:28]
+        return prop if prop and prop != "." else None
 
     if IS_SLICER:
         for f in fields:
             prop = (f.get("property", "") or "").strip()
             if prop and prop != ".":
-                return prop[:28]
+                return prop
         return None
     if IS_CHART:
         VALUE_ROLES: set[typing.Any] = {"Y", "Values", "Value", "Measure", "Size", "Y Axis"}
@@ -64,6 +61,12 @@ def _pick_rep_field(fields: typing.Any, vt: typing.Any) -> typing.Any:
             (l for f in fields for l in [_lbl(f)] if l), None
         )
     return next((l for f in fields for l in [_lbl(f)] if l), None)
+
+
+def _fit(text: str, width_in: float, sz: int = 14) -> dict[str, typing.Any]:
+    """A line of small print, cut to the box: ``sz`` is in half-points, and an average letter half as wide as high."""
+    room = max(int((width_in - 0.08) * 288 / sz), 3)
+    return {"text": text if len(text) <= room else text[: room - 3].rstrip() + "...", "sz": sz, "color": C.DGRAY}
 
 
 def _infer_custom_visual_type(vis: typing.Any) -> typing.Any:
@@ -610,15 +613,12 @@ def insert_page_layout(
                         adj_widths = [max(int(w * sf2), E(0.10)) for w in adj_widths]
 
                 # ── Row height ────────────────────────────────────────
-                LINE_H = 0.15
-                PAD_H = 0.06
-                n_lines = 2 if len(row) <= 2 else 1
-                text_h = n_lines * LINE_H + PAD_H
+                text_h = 0.36  # the visual's type and one line of small print
                 cmin = max(CAT_MIN_H.get(it["cat"], MIN_BOX_H_IN) for it in row)
                 cmax = max(CAT_MAX_H.get(it["cat"], 2.0) for it in row)
                 row_h_in = max(cmin, min(text_h, cmax))
                 if is_split:
-                    row_h_in = max(row_h_in * 0.5, 0.22)
+                    row_h_in = max(row_h_in * 0.5, 0.28)
                 row_h = E(row_h_in)
 
                 # ── Shape rendering ───────────────────────────────────
@@ -660,7 +660,7 @@ def insert_page_layout(
                         if cur and len(field_lines) < 2:
                             field_lines.append(cur)
                         for fl in field_lines:
-                            lines.append({"text": fl, "sz": 9, "color": "AAAAAA"})
+                            lines.append(_fit(fl, bw_in, 13))
 
                     elif btn_count:
                         # Button Area: grouped buttons
@@ -672,28 +672,28 @@ def insert_page_layout(
                         lines = [{"text": full_name, "sz": type_sz, "bold": True, "color": border}]
                         vis_title = (it["vis"].get("title") or "").strip()
                         if vis_title:
-                            lines.append({"text": vis_title, "sz": 12 if bw_in > 1.2 else 11, "color": C.DGRAY})
+                            lines.append(_fit(vis_title, bw_in))
                         elif it["cat"] not in ("button",):
                             rep = _pick_rep_field(it["vis"].get("fields", []), it["vt"])
                             if rep:
-                                lines.append({"text": rep, "sz": 10, "color": "AAAAAA"})
+                                lines.append(_fit(rep, bw_in))
 
                     elif bw_in >= 0.55:
                         lines = [{"text": full_name, "sz": 13 + sz_offset, "bold": True, "color": border}]
                         vis_title = (it["vis"].get("title") or "").strip()
                         if vis_title:
-                            lines.append({"text": vis_title, "sz": 10, "color": C.DGRAY})
+                            lines.append(_fit(vis_title, bw_in, 13))
                         elif it["cat"] not in ("button",):
                             rep = _pick_rep_field(it["vis"].get("fields", []), it["vt"])
                             if rep:
-                                lines.append({"text": rep, "sz": 9, "color": "AAAAAA"})
+                                lines.append(_fit(rep, bw_in, 13))
 
                     elif bw_in >= 0.30:
                         lines = [{"text": abbrev, "sz": 12 + sz_offset, "bold": True, "color": border}]
                         if it["cat"] not in ("button",):
                             rep = _pick_rep_field(it["vis"].get("fields", []), it["vt"])
                             if rep:
-                                lines.append({"text": rep, "sz": 8, "color": "AAAAAA"})
+                                lines.append(_fit(rep, bw_in, 13))
 
                     else:
                         lines = [{"text": abbrev, "sz": 10, "bold": True, "color": border}]
@@ -813,7 +813,7 @@ def insert_page_layout(
             _snap(INNER_W),
             _snap(INFO_H),
             None,
-            [{"text": "  \u2022  ".join(parts), "sz": 11, "italic": True, "color": "AAAAAA"}],
+            [{"text": "  \u2022  ".join(parts), "sz": 13, "color": C.MUTED}],
             geom="rect",
             adj=None,
             lIns="45000",

@@ -52,6 +52,7 @@ REMEDIATION_HINTS = {
     "STAMP_FAILED": "Nothing was published. Try again without --template; if that works, the template is the cause.",
     "OUTPUT_MISSING": "The generator reported success but the file is missing or empty; rerun and check disk space.",
     "OUTPUT_EDITED": "Edited or non-generated Word files are never replaced: choose another --output or move the file.",
+    "PREDECESSOR_MOVED": "Expected after renaming a project folder. If this is a copied project, use --fresh instead.",
     "PREDECESSOR_AMBIGUOUS": "Pass --previous with the document to continue from, or --fresh to start a new lineage.",
     "PREDECESSOR_IDENTITY_MISMATCH": "Choose the previous document of this report, or use --fresh.",
     "PREDECESSOR_METADATA_UNSUPPORTED": "Upgrade PBIP Documenter, or pass --fresh to ignore that document.",
@@ -61,7 +62,8 @@ REMEDIATION_HINTS = {
     "VERSION_INVALID": "Use a document version such as 1.3 or 2.0.",
     "VERSION_NOT_INCREASING": "Choose a document version greater than the previous document's version.",
     "VERSION_REQUIRED": "The previous version is not major.minor; pass --document-version.",
-    "SOURCE_UNCHANGED": "Use --force to regenerate anyway.",
+    "LAYOUT_NOT_REFRESHED": "Nothing is wrong with the document. Clear what is named, then run again to refresh it.",
+    "SOURCE_UNCHANGED": "Nothing to do. --force writes a new version anyway.",
 }
 
 

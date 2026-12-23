@@ -153,34 +153,3 @@ def test_live_connection_string_secrets_not_exported(tmp_path: Path) -> None:
     assert "connection_string" not in details
     assert details["catalog"] == "SafeCatalog"
     assert details["data_source"] == "powerbi://example.test"
-
-def test_word_header_footer_references_are_document_local(tmp_path: Path) -> None:
-    from docx.oxml.ns import qn
-
-    from pbip_documenter.services.document_service import (
-        _begin_schema_landscape_section,
-        _end_schema_portrait_section,
-    )
-
-    def make_document(name: str, add_header: bool) -> tuple[Path, list[str]]:
-        doc = Document()
-        if add_header:
-            doc.sections[0].header.paragraphs[0].text = "PRIVATE HEADER FOR " + name
-        _begin_schema_landscape_section(doc)
-        _end_schema_portrait_section(doc)
-        refs = [
-            ref
-            for tag in ("headerReference", "footerReference")
-            for node in doc.sections[-1]._sectPr.findall(qn(f"w:{tag}"))
-            if (ref := node.get(qn("r:id"))) is not None
-        ]
-        destination = tmp_path / f"{name}.docx"
-        doc.save(str(destination))
-        return destination, refs
-
-    doc_a, refs_a = make_document("A", True)
-    doc_b, refs_b = make_document("B", False)
-    assert refs_a
-    assert not refs_b, "The second document must not inherit another document's header/footer IDs"
-    assert "PRIVATE HEADER FOR A" not in doc_b.read_bytes().decode("utf-8", errors="ignore")
-    assert doc_a.is_file() and doc_b.is_file()

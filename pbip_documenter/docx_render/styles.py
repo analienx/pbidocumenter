@@ -52,23 +52,6 @@ def match_column_grid(doc: typing.Any) -> None:
                 column.set(qn("w:w"), str(width))
 
 
-def _no_borders(cell: typing.Any) -> typing.Any:
-    pr = cell._tc.get_or_add_tcPr()
-    old = pr.find(qn("w:tcBorders"))
-    if old is not None:
-        pr.remove(old)
-    pr.append(
-        parse_xml(
-            f"<w:tcBorders {nsdecls('w')}>"
-            f'<w:top w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
-            f'<w:left w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
-            f'<w:bottom w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
-            f'<w:right w:val="none" w:sz="0" w:space="0" w:color="auto"/>'
-            f"</w:tcBorders>"
-        )
-    )
-
-
 def _set_borders(
     cell: typing.Any,
     top: typing.Any = None,
@@ -97,8 +80,8 @@ def _set_borders(
     )
 
 
-def _set_table_borders(table: typing.Any, color: typing.Any = None) -> typing.Any:
-    c = color or C.BORDER
+def _set_table_borders(table: typing.Any) -> typing.Any:
+    """Horizontal hairlines only."""
     tbl = table._tbl
     tpr = tbl.tblPr if tbl.tblPr is not None else parse_xml(f"<w:tblPr {nsdecls('w')}/>")
     old = tpr.find(qn("w:tblBorders"))
@@ -108,8 +91,7 @@ def _set_table_borders(table: typing.Any, color: typing.Any = None) -> typing.An
         parse_xml(
             f"<w:tblBorders {nsdecls('w')}>"
             + "".join(
-                f'<w:{e} w:val="single" w:sz="4" w:space="0" w:color="{c}"/>'
-                for e in ("top", "left", "bottom", "right", "insideH", "insideV")
+                f'<w:{e} w:val="single" w:sz="4" w:space="0" w:color="{C.LINE}"/>' for e in ("top", "bottom", "insideH")
             )
             + "</w:tblBorders>"
         )
