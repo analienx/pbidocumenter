@@ -107,7 +107,8 @@ def _lineage_one_slice(
     if part_label:
         shapes.append(_dml_header_label(0, 0, LW, E(0.20), part_label, C.DGRAY))
     for i, (lbl, clr, _) in enumerate(active):
-        shapes.append(_dml_header_label(col_x[i], banner_h, col_bw, hdr_h, lbl, clr))
+        title_color = C.CHARCOAL if clr == C.MARIGOLD else clr  # yellow text on white is unreadable
+        shapes.append(_dml_header_label(col_x[i], banner_h, col_bw, hdr_h, lbl, title_color))
     shapes.append(_dml_header_label(badge_x, banner_h, BADGE_W, hdr_h, "# Pages", C.DGRAY))
     col_pts: list[typing.Any] = []
     col_lbls: list[typing.Any] = []

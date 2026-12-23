@@ -128,3 +128,21 @@ jobs:
           path: generated-render-evidence
           if-no-files-found: warn
           retention-days: 7
+      # The committed samples change only when somebody downloads this artifact into docs/.
+      - name: Build the public samples and screenshots from this run
+        env:
+          SOURCE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          python -m pip install pillow
+          cp generated-documents/contoso-full.docx docs/samples/Contoso-Retail-full.docx
+          cp generated-documents/contoso-default.docx docs/samples/Contoso-Retail-concise.docx
+          cp generated-render-evidence/contoso-full.pdf docs/samples/Contoso-Retail-full.pdf
+          python scripts/build_readme_showcase.py --evidence-dir generated-render-evidence \
+            --run-id "$GITHUB_RUN_ID" --source-commit "$SOURCE_COMMIT"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: contoso-public-samples
+          path: |
+            docs/samples
+            docs/images
+          retention-days: 7

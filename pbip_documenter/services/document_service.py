@@ -1173,7 +1173,7 @@ def build_doc(
         doc,
         ["Table", "Role", "Storage Mode", "Columns", "Measures", "Hidden", "Data Category"],
         trows,
-        [2600, 1200, 900, 700, 700, 800, 1000],
+        [3400, 1400, 1200, 1000, 1000, 900, 1134],
         compact=True,
         repeat_header=True,
         title="Table inventory",
