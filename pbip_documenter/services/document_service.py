@@ -853,7 +853,7 @@ def build_doc(
     h1(doc, "1. Purpose and scope")
     callout(
         doc,
-        "Content below was inferred from PBIP metadata. Items marked [SUGGESTED] in pink should be reviewed and confirmed by the business owner.",
+        "Content below was inferred from PBIP metadata. Items marked [SUGGESTED] should be reviewed and confirmed by the business owner.",
     )
     if augmentation and augmentation.warning:
         callout(doc, augmentation.warning)

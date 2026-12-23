@@ -358,13 +358,13 @@ def insert_page_layout(
 
     def _colors(cat: typing.Any) -> typing.Any:
         if cat == "slicer":
-            return C.RUBINE, "FCEEF5"
+            return C.TEAL, "E8F4F2"
         if cat == "table":
-            return C.EVERGREEN, "EDF8EB"
+            return C.SKY, "E8F1F7"
         if cat in ("card", "chart"):
-            return C.PACIFIC, "EDF0F8"
+            return C.PACIFIC, "EFF3F7"
         if cat == "button":
-            return C.MARIGOLD, "FFFDE7"
+            return "855A12", "FCF4E4"  # the label has this colour too, so not the light amber
         return C.DGRAY, "F5F5F5"
 
     # ── 1. Collect visuals ────────────────────────────────────────────────
@@ -778,7 +778,7 @@ def insert_page_layout(
 
         # Two-column zone headers at the same y
         col_y = y_cursor
-        shapes.append(_zone_hdr(PAD, col_y, SIDEBAR_W, "Filters", len(left_sl), C.RUBINE))
+        shapes.append(_zone_hdr(PAD, col_y, SIDEBAR_W, "Filters", len(left_sl), C.TEAL))
         shapes.append(_zone_hdr(CONTENT_X, col_y, CONTENT_W, "Content", len(content), C.PACIFIC))
         col_y += ZONE_HDR_H + GAP
 

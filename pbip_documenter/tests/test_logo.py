@@ -1,4 +1,4 @@
-"""The header logo: the NewCo placeholder by default, the owner's own logo when supplied or left in the working folder."""
+"""The header logo: the MyCorp placeholder by default, the owner's when supplied or left in the working folder."""
 
 from __future__ import annotations
 
@@ -11,7 +11,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from docx import Document
 
+from pbip_documenter.config import C
 from pbip_documenter.docx_render.template import DEFAULT_LOGO
 from pbip_documenter.tests.helpers import mini_project
 from pbip_documenter.tests.test_continuity import gen, only
@@ -72,6 +74,14 @@ def test_default_mark_replaces_the_placeholder_text(tmp_path: Path, project: Pat
     docx = Path(result["outputs"][0])
     assert _header_pictures(docx) == [DEFAULT_LOGO.read_bytes()]
     assert "ORG" not in _header_text(docx)
+    assert _logo_size(docx)[1] < 0.3 * 914400  # a placeholder stays smaller than a supplied logo
+
+
+def _logo_size(docx: Path) -> tuple[int, int]:
+    with zipfile.ZipFile(docx) as z:
+        header = next(z.read(n).decode() for n in z.namelist() if n.startswith("word/header") and b"<wp:extent" in z.read(n))
+    cx, cy = re.search(r'<wp:extent cx="(\d+)" cy="(\d+)"', header).groups()  # type: ignore[union-attr]
+    return int(cx), int(cy)
 
 
 def test_supplied_logo_is_used_and_fits_the_header_cell(tmp_path: Path, project: Path, capsys: Any) -> None:
@@ -79,9 +89,7 @@ def test_supplied_logo_is_used_and_fits_the_header_cell(tmp_path: Path, project:
     _, result = gen(capsys, project, tmp_path / "out", "--logo", str(logo))
     docx = Path(result["outputs"][0])
     assert _header_pictures(docx) == [logo.read_bytes()]
-    with zipfile.ZipFile(docx) as z:
-        header = next(z.read(n).decode() for n in z.namelist() if n.startswith("word/header") and b"<wp:extent" in z.read(n))
-    cx, cy = (int(v) for v in re.search(r'<wp:extent cx="(\d+)" cy="(\d+)"', header).groups())  # type: ignore[union-attr]
+    cx, cy = _logo_size(docx)
     assert cx <= 1.85 * 914400 + 1 and cy <= 0.48 * 914400 + 1 and abs(cx / cy - 6) < 0.05
 
 
@@ -135,7 +143,12 @@ def test_a_corrupt_logo_found_in_the_folder_is_refused_the_same_way(
     assert code == 2 and [d["code"] for d in result["diagnostics"]] == ["LOGO_INVALID"]
 
 
-def test_the_shipped_placeholder_fills_the_header_cell() -> None:
+def test_the_shipped_template_has_the_colours_of_the_document() -> None:
+    styles = Document(str(next(DEFAULT_LOGO.parent.glob("*.docx")))).styles
+    assert {str(styles[f"Heading {level}"].font.color.rgb) for level in (1, 2, 3)} == {C.PACIFIC}  # the contents title
+
+
+def test_the_shipped_placeholder_is_a_sharp_wordmark_without_a_background() -> None:
     data = DEFAULT_LOGO.read_bytes()
     width, height, _, colour_type = struct.unpack(">IIBB", data[16:26])
     assert data[:8] == PNG_SIGNATURE and colour_type == 6  # RGBA: no box around it
@@ -148,7 +161,7 @@ def test_a_run_says_when_the_document_carries_the_placeholder(tmp_path: Path, pr
     _, result = gen(capsys, project, tmp_path / "out")
     assert result["placeholder_logo"] is True
     assert bootstrap.main(["generate", str(project), "--output-dir", str(tmp_path / "text")]) == 0
-    assert "NewCo placeholder" in capsys.readouterr().out
+    assert "MyCorp placeholder" in capsys.readouterr().out
     _picture(Path.cwd() / "logo.png")
     _, own = gen(capsys, project, tmp_path / "out")
     assert own["placeholder_logo"] is False

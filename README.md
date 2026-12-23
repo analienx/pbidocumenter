@@ -106,7 +106,7 @@ Run the same command when the model or report changes. The technical sections ar
 
 The previous document is never modified, and a document you edited is never overwritten. [How living documentation works](docs/CLI.md#living-documentation-version-continuity).
 
-**Your own logo:** save a `logo.png` in the folder you run from, or pass `--logo mark.png`. Until then, documents show the logo of NewCo, an invented company. `--template` takes your own Word template.
+**Your own logo:** save a `logo.png` in the folder you run from, or pass `--logo mark.png`. Until then, documents show a small placeholder logo of MyCorp, an invented company. `--template` takes your own Word template.
 
 ## Built for developers and AI agents
 

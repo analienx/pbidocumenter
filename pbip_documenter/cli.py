@@ -80,7 +80,7 @@ def find_template(explicit: typing.Any = None) -> str | None:
 def find_logo(explicit: typing.Any = None) -> str | None:
     """The explicit logo, else a ``logo.png`` (or .jpg ...) left in the working folder or ``Templates``.
 
-    None means the built-in NewCo placeholder. Names are tried in a fixed order so the same folder always gives the
+    None means the built-in MyCorp placeholder. Names are tried in a fixed order so the same folder always gives the
     same logo, and the name is matched however it is capitalised, as Windows would.
     """
     if explicit:
@@ -290,7 +290,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     elif not shows_placeholder_logo(template_path, None):
         logo_note = "as in the template"
     else:
-        logo_note = "NewCo placeholder  (your own: --logo file, or save logo.png in this folder)"
+        logo_note = "MyCorp placeholder  (your own: --logo file, or save logo.png in this folder)"
     con.facts(
         [
             ("Template", Path(template_path).name if template_path else "none (building from scratch)"),

@@ -19,6 +19,7 @@ ASSETS = Path(__file__).resolve().parent.parent / "assets"  # what ships inside 
 DEFAULT_LOGO = ASSETS / "default_logo.png"
 LOGO_SUFFIXES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff")
 _LOGO_BOX = (Inches(1.85), Inches(0.48))  # the largest picture the template's logo cell holds without growing the row
+_PLACEHOLDER_HEIGHT = Inches(0.27)  # a placeholder should not dominate the page
 
 
 def _clear_template_body(doc: typing.Any) -> typing.Any:
@@ -155,14 +156,14 @@ def _logo_placeholder(table: typing.Any) -> typing.Any:
 
 
 def shows_placeholder_logo(template: typing.Any, logo: typing.Any) -> bool:
-    """True when the document would carry the invented NewCo logo because the owner supplied none."""
+    """True when the document would carry the invented MyCorp logo because the owner supplied none."""
     if logo or not template or not Path(template).is_file():
         return False
     return any(_logo_placeholder(table) is not None for table in _header_tables(Document(str(template))))
 
 
 def _set_logo(doc: typing.Any, logo: typing.Any = None) -> None:
-    """Put a picture in the header's logo cell: the supplied logo, else the NewCo placeholder over "ORG logo".
+    """Put a picture in the header's logo cell: the supplied logo, else the MyCorp placeholder over "ORG logo".
 
     A template that already carries its own logo (no placeholder text) is left alone unless a logo is supplied.
     """
@@ -176,7 +177,7 @@ def _set_logo(doc: typing.Any, logo: typing.Any = None) -> None:
         size = DocxImage.from_file(str(picture))
         if not size.px_width or not size.px_height:  # a header image of no size would divide by zero
             return
-        height = _LOGO_BOX[1]
+        height = _PLACEHOLDER_HEIGHT if picture is DEFAULT_LOGO else _LOGO_BOX[1]
         width = round(height * size.px_width / size.px_height)
         if width > _LOGO_BOX[0]:
             width, height = _LOGO_BOX[0], round(_LOGO_BOX[0] * size.px_height / size.px_width)

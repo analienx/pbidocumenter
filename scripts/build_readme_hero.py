@@ -16,7 +16,7 @@ TEXT = (244, 248, 253)
 MUTED = (180, 204, 222)
 MINT = (64, 218, 198)
 BLUE = (70, 139, 229)
-PINK = (235, 69, 165)
+AMBER = (221, 161, 60)
 
 
 def typography(size: int, bold: bool = False) -> ImageFont.ImageFont:
@@ -106,7 +106,7 @@ def create(root: Path = BASE) -> dict[str, Path]:
     draw.text((60, 186), "PBIP", font=typography(74, True), fill=TEXT)
     draw.text((60, 264), "Documenter", font=typography(74, True), fill=TEXT)
     draw.rectangle((64, 372, 384, 377), fill=MINT)
-    draw.rectangle((384, 372, 494, 377), fill=PINK)
+    draw.rectangle((384, 372, 494, 377), fill=AMBER)
     draw.text((62, 404), "Power BI projects become", font=typography(32), fill=(229, 239, 250))
     draw.text((62, 446), "editable Word documents.", font=typography(32), fill=(229, 239, 250))
     draw.text((62, 520), "Real output from the Contoso sample", font=typography(20), fill=MUTED)

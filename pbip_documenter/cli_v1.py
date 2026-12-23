@@ -233,7 +233,7 @@ def _format(payload: dict[str, Any], *, json_output: bool) -> None:
         _diagnostic_lines(con, finding, 2)
     if payload.get("placeholder_logo"):
         con.line()
-        con.line("  " + con.paint("Logo", "dim") + "   The page header shows the NewCo placeholder. Save your own as "
+        con.line("  " + con.paint("Logo", "dim") + "   The page header shows the MyCorp placeholder. Save your own as "
                  "logo.png in this folder, or pass --logo, and run again.")
     for artifact in payload.get("artifacts", []):
         if artifact.get("manifest"):

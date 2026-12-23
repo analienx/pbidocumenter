@@ -1,5 +1,11 @@
 # Changelog
 
+## 6.2.1 — 2026-12-23
+
+- **One calm colour family.** Royal blue, lime green, bright yellow, hot pink and cyan are replaced by navy, teal, a soft blue and a muted amber, in headings, tables, diagrams, wireframes and observation cards. Rose marks only what the owner still has to fill in, and risks; slicers are teal now. Button labels in wireframes are readable: they were yellow on pale yellow.
+- **A smaller, flat placeholder logo.** The page header shows MyCorp, an invented company, about half as large as NewCo before. A supplied logo keeps its size.
+- The next plain run gives existing documents the new colours, as one new version each, with the owner's text carried over.
+
 ## 6.2.0 — 2026-12-23
 
 - **A plain run is enough.** After an upgrade that changes what documents look like, the next run refreshes documents whose source did not change; `--force` is no longer needed for that. The owner's text is carried, nothing is marked for review, and the revision history says only the layout changed. A document that cannot be continued yet (open in Word, tracked changes, an edited file at the `--output` path) stays as it is and the run still succeeds, with the reason (`LAYOUT_REFRESHED`, `LAYOUT_NOT_REFRESHED`, both info).

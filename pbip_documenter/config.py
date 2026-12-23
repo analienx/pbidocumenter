@@ -50,17 +50,17 @@ _SCHEMA_MATRIX_ROWS = 30  # Filtering tables in the overview matrix
 # ═══════════════════════════════════════════════════════════════════════════
 class C:
     """
-    Default brand colours for consistent document styling.
+    The document's colours: one calm family of navy, teal and blue. Rose is kept for what needs the owner.
 
     Primary Palette:
-        RUBINE:     Brand primary (pink/magenta)
-        PACIFIC:    Secondary blue
+        PACIFIC:    Navy: headings, filled boxes, charts
+        RUBINE:     Rose: text the owner still has to fill in, risks
         EVERGREEN:  Success/positive indicators
-        SKY:        Info/callouts
+        SKY:        Info/callouts, sources, tables
 
     Accent Palette:
-        MARIGOLD:   Warnings/attention
-        TEAL:       Tertiary accent
+        MARIGOLD:   Warnings/attention (too light for text)
+        TEAL:       Dimensions, slicers
 
     Neutral Palette:
         CHARCOAL:   Primary text
@@ -84,32 +84,32 @@ class C:
     """
 
     # Primary brand colors
-    RUBINE = "E20177"
-    PACIFIC = "1B4298"
-    EVERGREEN = "54B948"
-    SKY = "009DDC"
+    RUBINE = "B83A5B"
+    PACIFIC = "1F3B5C"
+    EVERGREEN = "3B7F5C"
+    SKY = "2B6F9F"
 
     # Accent colors
-    MARIGOLD = "FEDB00"
-    TEAL = "3CDBC0"
+    MARIGOLD = "DDA13C"
+    TEAL = "187A73"
 
     # Neutral palette
     CHARCOAL = "171717"
     DGRAY = "4A4A4A"
     LGRAY = "F5F5F5"
     SUBTLE = "F8F9FA"
-    ALT = "EDF4FC"
+    ALT = "F0F4F8"
     BORDER = "D0D0D0"
     BLIGHT = "EEEEEE"
-    LINE = "D5DBE5"  # hairlines in tables
-    HEAD = "EEF2F9"  # table header fill, with dark blue text
+    LINE = "DAE0E7"  # hairlines in tables
+    HEAD = "EEF2F6"  # table header fill, with navy text
     MUTED = "6B7686"  # section numbers, tags and labels
     WHITE = "FFFFFF"
 
     # Semantic colors
     CARD_BG = "FAFAFA"
-    CALLOUT = "F0F8FF"
-    WARN_BG = "FFFDE7"
+    CALLOUT = "EFF5F9"
+    WARN_BG = "FCF4E4"
     TAN = "DDD9C3"
     GREEN = "00B294"
 
@@ -119,7 +119,7 @@ class C:
         Convert hex color string to RGBColor object.
 
         Args:
-            hex_color: 6-character hex string (e.g., "E20177")
+            hex_color: 6-character hex string (e.g., "1F3B5C")
 
         Returns:
             RGBColor object for python-docx
