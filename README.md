@@ -25,7 +25,7 @@
   <a href="https://github.com/analienx/pbidocumenter/releases/latest"><strong>Latest release: 6.2.0</strong></a> ·
   6.x brings living documentation that carries what you wrote yourself across regenerations,
   your own header logo and Word template, a whole folder of projects in one command,
-  and redesigned terminal output ·
+  redrawn model and lineage diagrams, and redesigned terminal output ·
   <a href="CHANGELOG.md">full changelog</a>
 </p>
 
@@ -117,7 +117,7 @@ A folder is treated as **one project** when it holds its own `.pbip` (or is itse
 
 **No Python on the machine?** Download [`pbip-documenter-6.2.0-windows.zip`](https://github.com/analienx/pbidocumenter/releases/latest) from the latest release (a zip, because browsers and mail gateways block a bare `.exe`). Right-click the zip, Properties, tick **Unblock**, extract it, put your PBIP project folder into `Reports` and double-click `pbip_documenter.exe`. The build is not code-signed, so Windows will say the publisher is unknown.
 
-**Your own branding?** Save a `logo.png` in your working folder (or pass `--logo mark.png`) and it goes into the page header of every page; `--template` takes your own Word template. Without either, documents use the built-in template and mark that ship inside the package.
+**Your own branding?** Save a `logo.png` in your working folder (or pass `--logo mark.png`) and it goes into the page header of every page; `--template` takes your own Word template. Without either, documents use the built-in template with the logo of NewCo, an invented company, as a placeholder.
 
 **Trying the sample?** Clone this repository and substitute `examples/contoso-retail` for the project path. The sample PBIP is in the Git checkout, **not installed by pipx**. [Full CLI reference](docs/CLI.md).
 
