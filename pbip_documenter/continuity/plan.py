@@ -49,7 +49,7 @@ _NO_ID = {"", "—", "(not found)"}
 GROUPS_VERSION = 2  # the rule below
 # The release whose documents last changed for an unchanged source. A document from an older one is refreshed on the
 # next plain run. Raise it when figures, tables or wording change; never above the package version.
-OUTPUT_CHANGED_IN = (6, 2, 0)
+OUTPUT_CHANGED_IN = (6, 2, 1)
 # The built-in template counts as this one value whatever its bytes, so that restyling it is a release change
 # (above) and not a changed setting. It is the hash the 6.0 to 6.1 documents recorded for it.
 _BUILT_IN_TEMPLATE = "890fe306e1be59aee3be73e44ff5c2d1c8994bbf65b7b5ce80f8dc59497bc616"

@@ -94,7 +94,7 @@ Scripts and agents should use `--json`, which is unchanged and has no styling.
 
 The built-in Word template ships inside the package, so a `pip` or `pipx` install produces the same document as the executable: page header, logo cell and revision boxes included. To use your own, pass `--template my.docx`, or save it as `Design Specification Template.docx` in the working folder or its `Templates` folder. Order: `--template`, then the working folder, then `Templates`, then the built-in one. A missing or unreadable template stops the run with `TEMPLATE_NOT_FOUND` or `TEMPLATE_INVALID` before anything is written.
 
-The page header's logo cell shows the logo of NewCo, an invented company, until you supply yours; every run that writes such a document says so (`placeholder_logo` in the JSON result). To use your own, either pass `--logo company.png` or save the file as `logo.png` (also `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tif`, `.tiff`, in any capitalisation) in the working folder or its `Templates` folder; it is then used on every run without an option. Order: `--logo`, then `logo.*` in the working folder, then in `Templates`. Export a PNG with a transparent or white background, at least 600 px wide; it is scaled to fit about 1.85 x 0.48 in, keeping its proportions. SVG is not supported. A corrupt or unsupported file stops the run with `LOGO_INVALID` before anything is written. A template that already has its own logo (no "ORG logo" placeholder) is left as it is unless a logo is supplied. Changing the logo counts as a changed setting, so the next run writes a new version.
+The page header's logo cell shows a small placeholder logo of MyCorp, an invented company, until you supply yours; every run that writes such a document says so (`placeholder_logo` in the JSON result). To use your own, either pass `--logo company.png` or save the file as `logo.png` (also `.jpg`, `.jpeg`, `.gif`, `.bmp`, `.tif`, `.tiff`, in any capitalisation) in the working folder or its `Templates` folder; it is then used on every run without an option. Order: `--logo`, then `logo.*` in the working folder, then in `Templates`. Export a PNG with a transparent or white background, at least 600 px wide; it is scaled to fit about 1.85 x 0.48 in, keeping its proportions. SVG is not supported. A corrupt or unsupported file stops the run with `LOGO_INVALID` before anything is written. A template that already has its own logo (no "ORG logo" placeholder) is left as it is unless a logo is supplied. Changing the logo counts as a changed setting, so the next run writes a new version.
 
 ## Stable machine-readable output
 
@@ -111,7 +111,7 @@ With --json, each command prints **exactly one JSON object** on stdout. No banne
 | diagnostics | Command-level errors with stable codes, severities and remediation hints |
 | planned_outputs | Predicted Word paths for generate, including dry-run |
 | artifacts | Source and DOCX hash evidence for each successfully generated file |
-| placeholder_logo | true when the documents written show the invented NewCo logo because none was supplied |
+| placeholder_logo | true when the documents written show the invented MyCorp logo because none was supplied |
 
 Example inventory from the public fictional Contoso fixture (the digest is a placeholder):
 

@@ -47,13 +47,13 @@ _FIGURE = 0
 
 # (fill, border) for what a box stands for. Light fills take dark text, which is readable on all of them.
 TINT = {
-    "fact": ("E8EDF7", C.PACIFIC),
-    "dim": ("EAF6E8", "4E9F44"),
-    "date": ("FFF6D9", "D9A900"),
-    "plan": ("FCE8F2", C.RUBINE),
+    "fact": ("E9EEF4", C.PACIFIC),
+    "dim": ("E8F4F2", "5BA8A0"),
+    "date": ("FCF4E4", C.MARIGOLD),
+    "plan": ("F8EDF0", "C07F92"),
     "helper": ("F1F3F5", "9AA3AE"),
-    "source": ("E5F5FC", C.SKY),
-    "staging": ("F1ECFA", "7E63B8"),
+    "source": ("E8F1F7", C.SKY),
+    "staging": ("F1EEF8", "8478B5"),
 }
 
 
