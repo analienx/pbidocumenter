@@ -11,7 +11,7 @@ _PAUSE_SECONDS = 300  # an unattended run in its own console must end by itself
 
 
 def _owns_console() -> bool:
-    """Whether this window was opened for this run alone (a double-click) and will close with it."""
+    """Whether this window was opened for this run alone (double-click, shortcut, dropped folder) and closes with it."""
     if sys.platform != "win32":
         return False
     if not getattr(sys, "frozen", False) or not (sys.stdin and sys.stdin.isatty() and sys.stdout.isatty()):
@@ -40,16 +40,16 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     for stream in (sys.stdout, sys.stderr):  # a project name a legacy console cannot encode must not crash a run
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
-    double_clicked = not (sys.argv[1:] if argv is None else argv) and _owns_console()
+    own_window = _owns_console()
     try:
         result = cli_main(argv)
     except Exception:
-        if not double_clicked:
+        if not own_window:
             raise
         import traceback
 
         traceback.print_exc()
         result = 5
-    if double_clicked:  # otherwise the window vanishes with the result, and with any error
+    if own_window:  # otherwise the window vanishes with the result, and with any error
         _wait_for_key()
     return result if isinstance(result, int) else 0

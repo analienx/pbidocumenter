@@ -68,10 +68,8 @@ def find_projects(root: Path) -> tuple[list[PbipProject], list[str]]:
     projects, skipped = _scan(root, MAX_DEPTH)
     if project.is_valid and not projects:
         return [project], []
-    if [p.project_dir for p in projects] == [project.report_dir] and not projects[0].semantic_model_dir and (
-        project.semantic_model_dir
-    ):
-        return [project], []  # one report and one model that nothing links: together they are the project
+    if project.semantic_model_dir and [p.project_dir for p in projects] == [project.report_dir]:
+        return [project], []  # one report and its model are the project, by the same name as when found from above
     used = {p.semantic_model_dir.name for p in projects if p.semantic_model_dir}
     return projects, [name for name in skipped if name not in used]
 

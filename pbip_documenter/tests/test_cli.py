@@ -3,6 +3,8 @@
 import typing
 from pathlib import Path
 
+import pytest
+
 from copiloter import PbipProject, build_project_summary
 from pbip_documenter.cli import main
 
@@ -155,8 +157,9 @@ def test_without_a_path_the_reports_folder_of_the_working_directory_is_used(
     assert len(list((tmp_path / "Exported Documents" / "Alpha").glob("*.docx"))) == 1
 
 
+@pytest.mark.parametrize("step", ["build_project_summary", "source_fingerprint", "build_doc"])
 def test_one_project_that_fails_does_not_stop_the_others(
-    tmp_path: Path, capsys: typing.Any, monkeypatch: typing.Any
+    tmp_path: Path, capsys: typing.Any, monkeypatch: typing.Any, step: str
 ) -> None:
     from pbip_documenter import cli
     from pbip_documenter.tests.helpers import mini_project
@@ -164,14 +167,14 @@ def test_one_project_that_fails_does_not_stop_the_others(
     monkeypatch.chdir(tmp_path)
     for name in ("Alpha", "Beta", "Gamma"):
         mini_project(tmp_path / "Reports", name)
-    real = cli.build_doc
+    real = getattr(cli, step)
 
-    def explode_for_beta(summary: typing.Any, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
-        if summary["project_name"] == "Beta":
-            raise RuntimeError("render failed")
-        return real(summary, *args, **kwargs)
+    def explode_for_beta(subject: typing.Any, *args: typing.Any, **kwargs: typing.Any) -> typing.Any:
+        if (subject["project_name"] if isinstance(subject, dict) else subject.name) == "Beta":
+            raise RuntimeError("it failed")
+        return real(subject, *args, **kwargs)
 
-    monkeypatch.setattr(cli, "build_doc", explode_for_beta)
+    monkeypatch.setattr(cli, step, explode_for_beta)
     assert cli.main([]) == 5
     out = capsys.readouterr().out
     assert "ERROR [GENERATION_FAILED]" in out and "1 project not documented: Beta" in out and "Next:" in out
@@ -183,7 +186,7 @@ def test_the_historical_command_refuses_an_output_that_is_not_docx(tmp_path: Pat
     assert "OUTPUT_INVALID" in capsys.readouterr().out and not list(tmp_path.iterdir())
 
 
-def test_only_a_double_clicked_window_waits_for_a_key(tmp_path: Path, monkeypatch: typing.Any) -> None:
+def test_only_a_window_opened_for_the_run_waits_for_a_key(tmp_path: Path, monkeypatch: typing.Any) -> None:
     from pbip_documenter import bootstrap
 
     waited: list[bool] = []
@@ -192,6 +195,5 @@ def test_only_a_double_clicked_window_waits_for_a_key(tmp_path: Path, monkeypatc
     monkeypatch.setattr(bootstrap, "_wait_for_key", lambda: waited.append(True))
     assert bootstrap.main(["--version"]) == 0 and not waited
     monkeypatch.setattr(bootstrap, "_owns_console", lambda: True)
-    assert bootstrap.main(["--version"]) == 0 and not waited
     monkeypatch.setattr("copiloter.SCRIPT_DIR", tmp_path)
     assert bootstrap.main([]) == 2 and waited == [True]

@@ -19,6 +19,8 @@
 
 The document describes semantic-model structure and relationships. It doesn't invent table definitions or ask you to reconstruct the model manually.
 
+> The sample files and screenshots predate 6.1.2. Their *lineage* figure (not the relationship diagram above) joins two staging queries to tables that do not use them; the generator no longer draws such links.
+
 ## 02 / Understand every report page
 
 [![Detail of the real generated PBIR executive overview wireframe](images/showcase/detail-wireframe.jpg)](images/showcase/report-wireframe.jpg)

@@ -23,7 +23,7 @@
 
 <p align="center">
   <a href="https://github.com/analienx/pbidocumenter/releases/latest"><strong>Latest release: 6.1.2</strong></a> ·
-  6.x brings living documentation that keeps every owner-maintained field across regenerations,
+  6.x brings living documentation that carries what you wrote yourself across regenerations,
   your own header logo and Word template, a whole folder of projects in one command,
   and redesigned terminal output ·
   <a href="CHANGELOG.md">full changelog</a>

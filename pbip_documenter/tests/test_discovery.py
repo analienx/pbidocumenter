@@ -140,14 +140,19 @@ def test_a_fabric_git_folder_inside_reports_is_not_reduced_to_its_first_report(t
     assert [p.name for p in projects] == ["Alpha.Report", "Beta.Report"]
 
 
-def test_a_report_and_a_model_nothing_links_are_one_project(tmp_path: Path) -> None:
+@pytest.mark.parametrize("linked", [False, True])
+def test_one_report_with_its_model_is_one_project_wherever_the_search_starts(tmp_path: Path, linked: bool) -> None:
+    """The name decides the output folder, and with it which previous document is continued."""
     folder = tmp_path / "Sales"
     folder.mkdir()
     model(folder, "Sales")
-    standalone_report(folder, "Sales")
-    projects, _ = find_projects(folder)
-    assert [p.name for p in projects] == ["Sales"]
-    assert projects[0].report_dir and projects[0].semantic_model_dir
+    report = standalone_report(folder, "Sales")
+    if linked:
+        link(report, "../Sales.SemanticModel")
+    for start in (folder, tmp_path):
+        projects, _ = find_projects(start)
+        assert [p.name for p in projects] == ["Sales"]
+        assert projects[0].report_dir and projects[0].semantic_model_dir
 
 
 @pytest.mark.parametrize("path", ["../../Elsewhere.SemanticModel", "../Missing.SemanticModel", "../Notes", "\0"])

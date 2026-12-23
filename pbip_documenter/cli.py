@@ -331,7 +331,12 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
     failures: list[tuple[str, int]] = []  # one project that cannot be documented does not stop the others
     for proj in valid_projects:
         con.line("  " + con.paint(proj.name, "bold"))
-        summary = build_project_summary(proj)
+        try:
+            summary = build_project_summary(proj)
+        except Exception as error:
+            _refuse(con, "GENERATION_FAILED", f"Could not read {proj.name}: {type(error).__name__}: {error}", indent=2)
+            failures.append((proj.name, 5))
+            continue
         extraction_errors = [
             warning for warning in (summary.get("report") or {}).get("warnings", [])
             if str(warning).startswith("ERROR:")
@@ -362,6 +367,10 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
         except ContinuityError as error:
             _refuse(con, error.code, error.message, indent=2)
             failures.append((proj.name, 2))
+            continue
+        except Exception as error:
+            _refuse(con, "GENERATION_FAILED", f"Could not plan {proj.name}: {type(error).__name__}: {error}", indent=2)
+            failures.append((proj.name, 5))
             continue
         op = plan.output
         if plan.status == "current":

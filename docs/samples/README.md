@@ -12,6 +12,8 @@ These are **actual PBIP Documenter outputs**, permanently included in this repos
 
 The files come from the same successful [GitHub-hosted generation and rendering run](https://github.com/analienx/pbidocumenter/actions/runs/41021358575) as the [screenshots](../EXAMPLES.md). Source commit: [`750cedc`](https://github.com/analienx/pbidocumenter/commit/750cedccd5b6041a744fe4399d48b3bcd71796f6).
 
+> These files were generated before 6.1.2. Their lineage figure joins the two staging queries to tables that do not use them; the generator no longer draws such links.
+
 ## Integrity checks
 
 | File | SHA-256 |

@@ -60,6 +60,16 @@ jobs:
           Expand-Archive dist/pbip-documenter-0.0.0-windows.zip -DestinationPath $app
           Copy-Item -Recurse examples/contoso-retail (Join-Path $app "Reports")
           Push-Location $app
+          # In a console window of its own, as a double-click opens it: the window has to outlive the run.
+          $window = Start-Process .\pbip_documenter.exe -PassThru
+          foreach ($i in 1..60) {
+            Start-Sleep 1
+            if (Get-ChildItem -Recurse "Exported Documents" -Filter *_v*.docx) { break }
+          }
+          Start-Sleep 8
+          if ($window.HasExited) { throw "The window closed by itself (exit code $($window.ExitCode))" }
+          taskkill /T /F /PID $window.Id
+          Remove-Item -Recurse "Exported Documents/*"
           .\pbip_documenter.exe
           if ($LASTEXITCODE) { throw "exe exited with $LASTEXITCODE" }
           Pop-Location

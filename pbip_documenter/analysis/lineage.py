@@ -18,7 +18,6 @@ from pbip_documenter.docx_render.diagrams import (
 )
 from pbip_documenter.docx_render.typography import body, page_break
 
-
 # A comment, a quoted identifier, text, a [Column] access, or a plain identifier: only identifiers can name a query.
 _M_TOKEN = re.compile(
     r'''//[^\n]*|/\*.*?\*/|\#"((?:[^"]|"")*)"|"(?:[^"]|"")*"|\[[^\[\]"=,{}]*\]|([^\W\d][\w.]*)''', re.DOTALL)
