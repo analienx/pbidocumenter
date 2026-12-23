@@ -88,7 +88,7 @@ The images above are previews. In the Word file these are **native shapes and co
 
 ## What you get
 
-| | |
+| In the document | What it covers |
 | :-- | :-- |
 | **Model relationships** | An overview of which table filters which, then a figure per filtered table with the joined columns. |
 | **Data lineage** | Which source and staging query feeds each table, read from the Power Query code, and how many report pages use the table. |
