@@ -15,7 +15,7 @@ from pbip_documenter.analysis.registries import storage_mode, table_role
 from pbip_documenter.analysis.schema import insert_star_schema
 from pbip_documenter.docx_render import diagrams
 from pbip_documenter.docx_render.tables import _add_hyperlink
-from pbip_documenter.docx_render.template import ASSETS
+from pbip_documenter.docx_render.template import ASSETS, rebuild_contents
 from pbip_documenter.docx_render.wireframe import insert_page_layout
 from pbip_documenter.services.document_service import build_doc
 
@@ -423,3 +423,16 @@ def test_the_stored_contents_list_names_and_links_the_real_headings() -> None:
         assert anchor in [m.get(qn("w:name")) for m in heading._p.iter(qn("w:bookmarkStart"))]
     kinds = [c.get(qn("w:fldCharType")) for c in doc.element.body.iter(qn("w:fldChar"))]
     assert kinds.count("begin") == kinds.count("end") == kinds.count("separate")
+    para_ids = [v for e in doc.element.body.iter(qn("w:p")) for a, v in e.attrib.items() if a.endswith("}paraId")]
+    assert len(para_ids) == len(set(para_ids))
+
+
+def test_a_contents_field_that_ends_inside_an_entry_is_left_alone() -> None:
+    [template] = ASSETS.glob("*.docx")
+    doc = Document(str(template))
+    entries = [p for p in doc.element.body.iter(qn("w:p")) if p.style in ("TOC1", "TOC2", "TOC3")]
+    [end] = entries[-1].getnext().xpath("w:r[w:fldChar/@w:fldCharType='end']")
+    entries[-1].append(end)
+    before = doc.element.body.xml
+    rebuild_contents(doc)
+    assert doc.element.body.xml == before

@@ -86,8 +86,8 @@ def rebuild_contents(doc: typing.Any) -> None:
     """
     entries = [p for p in doc.element.body.iter(qn("w:p"))
                if (p.style or "") in ("TOC1", "TOC2", "TOC3") and p.xpath("w:hyperlink/w:r/w:t")]
-    if not entries:
-        return
+    if not entries or any(p.xpath("w:r/w:fldChar[@w:fldCharType='end']") for p in entries[1:]):
+        return  # no list, or one whose field ends inside an entry: removing that entry would leave the field open
     models = {p.style: p for p in reversed(entries)}
     used = [int(m.get(qn("w:id")) or 0) for m in doc.element.body.iter(qn("w:bookmarkStart"))
             if (m.get(qn("w:id")) or "").isdigit()]
@@ -107,6 +107,8 @@ def rebuild_contents(doc: typing.Any) -> None:
         start.addnext(end)
 
         entry = copy.deepcopy(models.get("TOC" + heading.style.name[-1], entries[0]))
+        for name_id in [a for a in entry.attrib if a.endswith(("}paraId", "}textId"))]:
+            del entry.attrib[name_id]  # Word wants these unique
         link = entry.find(qn("w:hyperlink"))
         for child in list(entry):
             if child is not link and child.tag != qn("w:pPr"):
