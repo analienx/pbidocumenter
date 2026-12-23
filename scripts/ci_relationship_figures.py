@@ -37,7 +37,7 @@ def main() -> None:
                 text = page.get_text()
                 for x0, y0, x1, y1, *_ in page.get_text("blocks"):
                     assert x0 > -3 and y0 > -3 and x1 < page.rect.width + 3 and y1 < page.rect.height + 3, (name, number)
-                if "Which table filters which" in text or "that filter it" in text or "Data lineage" in text:
+                if "Which table filters which" in text or "that filter it" in text or "Data lineage:" in text:
                     page.get_pixmap(dpi=100).save(out / f"{name}-{number:02}.png")
                     shown += 1
             assert shown, f"No relationship figure was rendered for {name}"

@@ -153,7 +153,10 @@ def _many_tables(count: int) -> tuple[list[tuple[str, str]], list[str], list[str
 def test_lineage_draws_every_link_and_keeps_boxes_apart(count: int) -> None:
     links, sources, staging, tables = _many_tables(count)
     plan = lineage.plan_lineage(links, sources, staging, tables)
-    assert {link for figure in plan["figures"] for link in figure["links"]} == set(links)
+    drawn = {link for figure in plan["figures"] for link in figure["links"]}
+    assert bool(plan["lists"]) == (count == 90)  # 59 tables straight from two sources would take six figures
+    listed = {(source, t) for part in plan["lists"] for source, _, loads in part["rows"] for t in loads}
+    assert drawn | listed == set(links) and not drawn & listed
     assert plan["rest"] == [] and plan["unused"] == [] and plan["unfed"] == [tables[-1]]
     for figure in plan["figures"]:
         g = lineage.lineage_geometry(figure)

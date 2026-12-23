@@ -7,7 +7,6 @@ from pathlib import Path
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
-from docx.oxml.ns import qn
 from docx.shared import Cm, Emu, Pt
 
 from pbip_documenter.analysis.connectors import _detect_connectors, _scan_all_sources
@@ -16,7 +15,7 @@ from pbip_documenter.analysis.lineage import insert_lineage_diagram, table_pages
 from pbip_documenter.analysis.observations import generate_observations
 from pbip_documenter.analysis.registries import _DECO_VTS, _SLICER_VTS, storage_mode, table_role
 from pbip_documenter.analysis.schema import ROLE_LABEL, insert_star_schema, table_kinds
-from pbip_documenter.config import FONT, C
+from pbip_documenter.config import C
 from pbip_documenter.continuity.fields import SCOPE_DEFAULT, SUPPORT_CUSTOM_DEFAULT
 from pbip_documenter.continuity.plan import Context
 from pbip_documenter.docx_render.diagrams import next_figure, reset_diagram_state

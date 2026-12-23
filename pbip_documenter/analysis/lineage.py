@@ -5,11 +5,11 @@
 
 import re
 import typing
-from collections.abc import Collection, Container
+from collections.abc import Container
 
 from pbip_documenter.analysis.connectors import _scan_all_sources
 from pbip_documenter.analysis.schema import BOX_H, GAP_H, ROLE_LABEL, TALL_H, _wrap, table_kinds
-from pbip_documenter.config import _LINEAGE_MAX_LISTED, _LINEAGE_MAX_ROWS, C
+from pbip_documenter.config import _LINEAGE_MAX_LISTED, _LINEAGE_MAX_PARTS, _LINEAGE_MAX_ROWS, CW, C
 from pbip_documenter.docx_render.diagrams import (
     TINT,
     _diagram_legend,
@@ -20,6 +20,7 @@ from pbip_documenter.docx_render.diagrams import (
     _insert_diagram,
     next_figure,
 )
+from pbip_documenter.docx_render.tables import data_table
 from pbip_documenter.docx_render.typography import body
 from pbip_documenter.ui import plural
 
@@ -88,7 +89,8 @@ def table_pages(report: typing.Any) -> dict[str, set[str]]:
 def plan_lineage(
     links: list[tuple[str, str]], sources: list[str], staging: list[str], tables: list[str]
 ) -> dict[str, typing.Any]:
-    """``figures`` with their columns of names, and what is said in words: ``rest`` (links), ``unused``, ``unfed``.
+    """``figures`` with their columns of names, ``lists`` for what would take too many figures, and what is said in
+    words: ``rest`` (links), ``unused`` (queries) and ``unfed`` (tables).
 
     Tables that come through staging queries and tables that load straight from a source are separate figures, so
     that no line has to pass behind a column. Each figure repeats the sources and queries its own tables need.
@@ -113,6 +115,8 @@ def plan_lineage(
         return [c for c in (feeding(near) if staged else [], near, chunk) if c]
 
     figures: list[dict[str, typing.Any]] = []
+    lists: list[dict[str, typing.Any]] = []
+    drawn: set[tuple[str, str]] = set()
     for staged in (True, False):
         group = [t for t in tables if t in feeds and any(f in queries for f in feeds[t]) == staged]
         # Tables with the same origin stand together, which keeps lines from crossing.
@@ -123,6 +127,13 @@ def plan_lineage(
                 chunks[-1].append(name)
             else:
                 chunks.append([name])
+        if len(chunks) > _LINEAGE_MAX_PARTS:
+            near = feeding(group, queries) if staged else feeding(group)
+            lists.append({"staged": staged, "rows": [
+                (n, feeds.get(n, []) if staged else [], [t for t in group if n in feeds[t]]) for n in near]})
+            drawn |= {(n, t) for n, _, loads in lists[-1]["rows"] for t in loads}
+            drawn |= {(f, n) for n, fed_by, _ in lists[-1]["rows"] for f in fed_by}
+            continue
         for part, chunk in enumerate(chunks, 1):
             cols = [c[:_LINEAGE_MAX_ROWS] for c in columns(chunk, staged)]
             shown = [(left, right) for left, right in links
@@ -137,8 +148,8 @@ def plan_lineage(
                 reached.add(left)
                 pending.append(left)
     unused = [q for q in staging if q not in reached]
-    drawn = {link for figure in figures for link in figure["links"]}
-    return {"figures": figures, "unused": unused, "unfed": [t for t in tables if t not in feeds],
+    drawn |= {link for figure in figures for link in figure["links"]}
+    return {"figures": figures, "lists": lists, "unused": unused, "unfed": [t for t in tables if t not in feeds],
             "rest": [link for link in links if link not in drawn and link[1] not in unused]}
 
 
@@ -205,10 +216,8 @@ def _render(doc: typing.Any, figure: typing.Any, kinds: dict[str, str], pages: d
         for name, (x, y, w, h) in col.items():
             fill, border = TINT[kinds[name]]
             text = [{"text": t, "sz": 18, "bold": True, "color": C.CHARCOAL} for t in _wrap(name, g["letters"])]
-            if c == loaded:
-                used = len(pages.get(name, ()))
-                text.append({"text": f"on {plural(used, 'report page')}" if used else "on no report page",
-                             "sz": 15, "color": C.DGRAY})
+            if c == loaded and pages.get(name):
+                text.append({"text": f"on {plural(len(pages[name]), 'report page')}", "sz": 15, "color": C.DGRAY})
             shapes.append(_dml_shape(_emu(x), _emu(y), _emu(w), _emu(h), fill, text, border_color=border,
                                      border_w="9525", shape_id=ids[c][name], shape_name=name))
     what = "tables loaded through staging queries" if figure["staged"] else "tables loaded straight from their source"
@@ -248,6 +257,16 @@ def insert_lineage_diagram(doc: typing.Any, summary: typing.Any) -> None:
         shown = {kinds[n] for figure in plan["figures"] for col in figure["columns"] for n in col}
         labels = {"source": "Source", "staging": "Staging query", **ROLE_LABEL}
         _diagram_legend(doc, [(label, *TINT[kind]) for kind, label in labels.items() if kind in shown])
+    for listed in plan["lists"]:
+        rows = [[n, ", ".join(fed_by), ", ".join(loads)] for n, fed_by, loads in listed["rows"]]
+        if listed["staged"]:
+            data_table(doc, ["Staging query", "Fed by", "Loads tables"], rows, [2600, 2600, CW - 5200], compact=True,
+                       repeat_header=True, title="Data lineage: tables loaded through staging queries")
+        else:
+            data_table(doc, ["Source", "Loads tables"], [[a, c] for a, _, c in rows], [2600, CW - 2600], compact=True,
+                       repeat_header=True, title="Data lineage: tables loaded straight from their source")
+        doc.add_paragraph()
+    if plan["figures"] or plan["lists"]:
         if plan["unfed"]:
             notes.append(f"No source or staging query was detected for: {_listed(plan['unfed'])}.")
     else:

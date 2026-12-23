@@ -205,6 +205,7 @@ def callout(doc: typing.Any, text: typing.Any, kind: typing.Any = "info") -> typ
     bc = C.SKY if kind == "info" else C.MARIGOLD
     bg = C.CALLOUT if kind == "info" else C.WARN_BG
     p = doc.add_paragraph()
+    p.paragraph_format.keep_with_next = True
     p._p.get_or_add_pPr().append(
         parse_xml(f'<w:pBdr {nsdecls("w")}><w:left w:val="single" w:sz="24" w:space="6" w:color="{bc}"/></w:pBdr>')
     )
