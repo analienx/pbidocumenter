@@ -8,3 +8,8 @@ updates:
     directory: /
     schedule:
       interval: monthly
+  # Microsoft's model reader, the judge in public-projects.yml: a new version shows what is new in the format.
+  - package-ecosystem: nuget
+    directory: /scripts/model_judge
+    schedule:
+      interval: monthly

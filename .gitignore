@@ -82,3 +82,7 @@ updates.md
 # Power BI Desktop local state (never commit: data caches, machine-local settings)
 *.abf
 **/.pbi/
+
+# C# build output of scripts/model_judge
+scripts/model_judge/bin/
+scripts/model_judge/obj/
