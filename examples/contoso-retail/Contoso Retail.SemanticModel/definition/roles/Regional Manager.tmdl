@@ -1,0 +1,9 @@
+/// Sees the stores of their own region only, and no supplier names.
+role 'Regional Manager'
+	modelPermission: read
+
+	tablePermission 'Dim Store' = [Region] = LOOKUPVALUE ( 'Dim Employee'[Region], 'Dim Employee'[Employee Name], USERNAME () )
+
+	tablePermission 'Dim Supplier'
+
+		columnPermission 'Supplier Name' = none

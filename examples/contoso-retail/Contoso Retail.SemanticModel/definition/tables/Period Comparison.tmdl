@@ -1,0 +1,35 @@
+/// Shows any measure beside the same period of the year before, without a separate measure for each comparison.
+table 'Period Comparison'
+	lineageTag: 0b8f6a52-6d0e-4b7e-8c39-1f5e7a9d2c10
+
+	calculationGroup
+		precedence: 10
+
+		/// The measure as it is.
+		calculationItem Current = SELECTEDMEASURE ()
+
+		/// The same measure for the same dates one year earlier.
+		calculationItem 'Prior year' = CALCULATE ( SELECTEDMEASURE (), SAMEPERIODLASTYEAR ( 'Dim Date'[Date] ) )
+
+		/// How much the measure grew or shrank within a year.
+		calculationItem 'Change %' =
+				VAR _Prior =
+				    CALCULATE ( SELECTEDMEASURE (), SAMEPERIODLASTYEAR ( 'Dim Date'[Date] ) )
+				RETURN
+				    DIVIDE ( SELECTEDMEASURE () - _Prior, _Prior )
+
+			formatStringDefinition = "0.0%"
+
+	column Comparison
+		dataType: string
+		lineageTag: 2c7d1f0a-94be-4a65-b1c8-5e3f6a7b8c21
+		summarizeBy: none
+		sourceColumn: Name
+		sortByColumn: Ordinal
+
+	column Ordinal
+		dataType: int64
+		isHidden
+		lineageTag: 3d8e2a1b-a5cf-4b76-82d9-6f407b8c9d32
+		summarizeBy: sum
+		sourceColumn: Ordinal

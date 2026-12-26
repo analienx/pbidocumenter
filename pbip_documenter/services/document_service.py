@@ -658,7 +658,7 @@ def _render_bookmarks_section(
         has_groups = any(bm.get("group") for bm in bookmarks)
         for bm in bookmarks:
             name = bm.get("display_name", bm.get("id", "?"))
-            group = bm.get("group", "\u2014")
+            group = bm.get("group") or "\u2014"
 
             # Standard mode: summarise target count + page instead of raw IDs
             tv = bm.get("target_visuals", [])
@@ -709,7 +709,7 @@ def _render_bookmarks_section(
         p_h3.paragraph_format.keep_with_next = True
 
         # Metadata
-        details: list[typing.Any] = []
+        details: list[typing.Any] = [("Group", bm["group"])] if bm.get("group") else []
         if bm.get("active_section"):
             active_id = bm["active_section"]
             active_name = pages_map.get(active_id, active_id) if pages_map else active_id

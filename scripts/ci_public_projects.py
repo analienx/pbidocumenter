@@ -20,19 +20,25 @@ import tarfile
 import tempfile
 import time
 import urllib.request
+import zipfile
 from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import Any
+from xml.etree import ElementTree
 
 from copiloter import PbipProject, SemanticModelExtractor, build_project_summary
 from pbip_documenter import cli
 from pbip_documenter.analysis import tmdl
 
 PROJECTS = Path(__file__).with_name("public_projects.txt")
-INVENTED = Path(__file__).resolve().parents[1] / "pbip_documenter/tests/data/everything"
+ROOT = Path(__file__).resolve().parents[1]
+INVENTED = {
+    ROOT / "pbip_documenter/tests/data/everything": "Everything",
+    ROOT / "examples/contoso-retail": "Contoso Retail",
+}
 KEEP = {".pbip", ".pbir", ".pbism", ".pbidataset", ".tmdl", ".bim", ".json", ".dax"}
 MODEL, REPORT = (".SemanticModel", ".Dataset"), ".Report"
 MAX_FILE = 30_000_000
@@ -553,7 +559,7 @@ def check_model(folder: Path, answer: dict[str, Any]) -> tuple[dict[str, list[in
 
 
 def check_invented(program: Path) -> list[str]:
-    """The project with one of everything must be what Microsoft's software would accept. Its content may be printed."""
+    """Our own projects must be what Microsoft's software would accept. Their content may be printed."""
     from jsonschema import Draft7Validator
     from referencing import Registry, Resource
 
@@ -563,23 +569,74 @@ def check_invented(program: Path) -> list[str]:
 
     registry: Registry[Any] = Registry(retrieve=cache(schema))
     problems = []
-    for file in sorted(path for path in INVENTED.rglob("*") if path.is_file()):
-        if file.suffix in (".json", ".pbip", ".pbir", ".pbism") or file.name == ".platform":
+    for project, name in INVENTED.items():
+        for file in sorted(path for path in project.rglob("*") if path.is_file()):
+            if file.suffix not in (".json", ".pbip", ".pbir", ".pbism") and file.name != ".platform":
+                continue
             content = load(file)
-            errors = Draft7Validator({"$ref": content["$schema"]}, registry=registry).iter_errors(content)
-            problems += [f"{file.relative_to(INVENTED)}: {error.json_path}: {error.message[:200]}" for error in errors]
-    folder, report = INVENTED / "Everything.SemanticModel", INVENTED / "Everything.Report"
-    answer = judge([folder], program)[str(folder)]
-    if answer["error"]:
-        return [*problems, f"rejected by Microsoft's reader: {answer['error']} {answer['message']}"]
-    summary = build_project_summary(PbipProject(INVENTED))
-    for wanted, ours in ((microsoft_model(json.loads(answer["model"])), our_model(summary["semantic_model"])),
-                         (raw_report(report), our_report(summary["report"]))):
-        for kind in wanted.keys() | ours.keys():
-            want, have = wanted.get(kind, {}).keys(), ours.get(kind, {}).keys()
-            problems += [f"{kind}: missing {fact}" for fact in want - have]
-            problems += [f"{kind}: made up {fact}" for fact in have - want]
+            address = content.get("$schema", "")
+            if address.startswith("https://developer.microsoft.com/"):
+                errors = Draft7Validator({"$ref": address}, registry=registry).iter_errors(content)
+                problems += [f"{file.relative_to(project)}: {e.json_path}: {e.message[:200]}" for e in errors]
+        folder = project / f"{name}.SemanticModel"
+        answer = judge([folder], program)[str(folder)]
+        if answer["error"]:
+            problems.append(f"{name} rejected by Microsoft's reader: {answer['error']} {answer['message']}")
+            continue
+        summary = build_project_summary(PbipProject(project))
+        for wanted, ours in ((microsoft_model(json.loads(answer["model"])), our_model(summary["semantic_model"])),
+                             (raw_report(project / f"{name}.Report"), our_report(summary["report"]))):
+            for kind in wanted.keys() | ours.keys():
+                want, have = wanted.get(kind, {}).keys(), ours.get(kind, {}).keys()
+                problems += [f"{name}: {kind}: missing {fact}" for fact in want - have]
+                problems += [f"{name}: {kind}: made up {fact}" for fact in have - want]
     return problems
+
+
+def expected_text(summary: dict[str, Any], mode: str) -> Facts:
+    """What a document of this project has to say, by kind."""
+    facts, model, report = Facts(), summary.get("semantic_model") or {}, summary.get("report") or {}
+
+    def say(kind: str, *texts: Any) -> None:
+        for text in filter(None, map(words, texts)):
+            facts.add(f"{kind} in the {mode} document", "", text)
+
+    tables, pages = model.get("tables") or [], report.get("pages") or []
+    visuals = [v for page in pages for v in page["visuals"]]
+    measures = [m for t in tables for m in t["measures"]] + (report.get("report_measures") or [])
+    say("names", *(i["name"] for i in [*tables, *measures]),
+        *(i["name"] for kind in ("roles", "functions", "perspectives") for i in model.get(kind) or []),
+        *(b["group"] for b in report.get("bookmarks") or [] if b.get("group")),
+        *(i["name"] for t in tables for i in t["calculation_items"]), *(page["display_name"] for page in pages),
+        *(c["name"] for t in tables for c in t["columns"] if mode == "full" or c.get("expression")),
+        *(c["name"] for v in visuals for c in v.get("calculations") or []),
+        *(b["display_name"] for b in report.get("bookmarks") or []))
+    say("descriptions", *(i.get("description") for i in [*tables, *measures, *(model.get("roles") or [])]),
+        *(i.get("description") for t in tables for i in t["calculation_items"]),
+        *(c.get("description") for t in tables for c in t["columns"] if mode == "full" or c.get("expression")))
+    say("filters", *(f.get("condition") for holder in ({"filters": report.get("report_filters")}, *pages,
+                                                      *(visuals if mode == "full" else []))
+                     for f in holder.get("filters") or []))
+    say("visual titles", *(v.get("title") for v in visuals if v.get("fields") and mode == "full"))
+    if mode == "full":
+        say("formulas", *(m.get("expression") for m in measures), *(m.get("format_expression") for m in measures),
+            *(c.get("expression") for t in tables for c in t["columns"]),
+            *(i.get("expression") for t in tables for i in t["calculation_items"]),
+            *(p["expression"] for r in model.get("roles") or [] for p in r["table_permissions"]),
+            *(q["expression"] for q in model.get("dax_queries") or []))
+    return facts
+
+
+def missing_text(document: Path, wanted: Facts) -> dict[str, list[int]]:
+    """How much of the wanted text a Word document has."""
+    with zipfile.ZipFile(document) as package:
+        root = ElementTree.fromstring(package.read("word/document.xml"))
+    parts = []
+    for node in root.iter():
+        kind = node.tag.rpartition("}")[2]
+        parts.append(node.text or "" if kind == "t" else " " if kind in ("p", "br", "tab") else "")
+    text = words("".join(parts))
+    return {kind: [len(facts), sum(fact[0] in text for fact in facts), 0] for kind, facts in wanted.items()}
 
 
 def check_report(folder: Path, output: Path) -> tuple[dict[str, list[int]], list[str], float]:
@@ -587,7 +644,7 @@ def check_report(folder: Path, output: Path) -> tuple[dict[str, list[int]], list
         wanted, readable = raw_report(folder), True
     except (ValueError, KeyError, TypeError, AttributeError):  # broken JSON, or not a report at all
         wanted, readable = Facts(), False
-    slowest, counts, problems = 0.0, {}, []
+    slowest, counts, problems, summary = 0.0, {}, [], {}
     try:
         summary = build_project_summary(PbipProject(folder))
         if readable:
@@ -608,6 +665,10 @@ def check_report(folder: Path, output: Path) -> tuple[dict[str, list[int]], list
         counts[f"{mode} documents"] = [1, int(code == 0), 0]
         if code != 0 and readable:
             problems.append(f"{mode} document: exit code {code}")
+        elif code == 0:
+            said = missing_text(output / f"{mode}.docx", expected_text(summary, mode))
+            problems += [f"{kind}: {n - there} missing" for kind, (n, there, _) in said.items() if n != there]
+            counts.update(said)
     return counts, problems, slowest
 
 
@@ -641,7 +702,7 @@ def check(part: str, program: Path, out: Path) -> None:
         if index == 1:
             schema = subprocess.run(["dotnet", str(program), "--schema"], capture_output=True, text=True, check=True,
                                     timeout=120).stdout
-            problems += [f"invented project: {problem}" for problem in check_invented(program)]
+            problems += [f"invented: {problem}" for problem in check_invented(program)]
             if names := unlisted_names(json.loads(schema)):
                 problems.append(f"Microsoft's format: {len(names)} names on neither list: {', '.join(names)}")
         with ProcessPoolExecutor() as pool:

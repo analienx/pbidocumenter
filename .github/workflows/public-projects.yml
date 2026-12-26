@@ -7,6 +7,7 @@ on:
     paths:
       - copiloter.py
       - "pbip_documenter/**"
+      - "examples/**"
       - "scripts/ci_public_projects.py"
       - "scripts/public_projects.txt"
       - "scripts/model_judge/**"

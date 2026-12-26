@@ -18,7 +18,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = {
-    "tables_verified": 12,
+    "tables_verified": 13,
     "measures_verified": 55,
     "relationships_verified": 19,
     "pages_verified": 5,

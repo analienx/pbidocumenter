@@ -39,6 +39,12 @@ table 'Dim Product'
 		summarizeBy: none
 		sourceColumn: Subcategory
 
+	/// Computers and televisions cost more and are bought less often, so they are planned apart from everyday products.
+	column 'Purchase Type' = IF ( 'Dim Product'[Subcategory] IN { "Computers", "Televisions" }, "Considered", "Everyday" )
+		dataType: string
+		lineageTag: 5a0c9f1e-3f57-4c0b-9a3f-7c1d2b8e6f01
+		summarizeBy: none
+
 	partition 'Dim Product' = m
 		mode: import
 		source =

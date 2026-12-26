@@ -1,0 +1,18 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/reportExtension/1.0.0/schema.json",
+  "name": "extension",
+  "entities": [
+    {
+      "name": "Fact Sales",
+      "measures": [
+        {
+          "name": "Sales per Unit Returned",
+          "dataType": "Double",
+          "expression": "DIVIDE ( [Sales Amount], [Returned Units] )",
+          "formatString": "$#,0",
+          "description": "Sales earned for every unit that customers sent back. Only this report needs it."
+        }
+      ]
+    }
+  ]
+}

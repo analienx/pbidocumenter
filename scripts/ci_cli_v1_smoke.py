@@ -56,7 +56,7 @@ def main() -> None:
         assert code == 0
         summary = result["projects"][0]["inventory"]
         for key, expected in [
-            ("tables", 12), ("measures", 55), ("relationships", 19),
+            ("tables", 13), ("measures", 55), ("relationships", 19),
             ("report_pages", 5), ("report_visuals", 54),
         ]:
             assert summary[key] == expected, (key, summary)

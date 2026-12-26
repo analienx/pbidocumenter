@@ -24,4 +24,7 @@ ref table 'Fact Sales'
 ref table 'Fact Returns'
 ref table 'Fact Inventory Snapshot'
 ref table 'Fact Sales Budget'
+ref table 'Period Comparison'
+
+ref role 'Regional Manager'
 
