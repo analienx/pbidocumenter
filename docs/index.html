@@ -40,7 +40,7 @@
         {
           "@type": "Question",
           "name": "Can it document a .pbix file?",
-          "acceptedAnswer": { "@type": "Answer", "text": "Not directly. PBIP Documenter reads the open PBIP, PBIR and TMDL format rather than the packed binary. In Power BI Desktop use File, Save as, Power BI project (.pbip) to produce a project folder, then point the tool at that folder." }
+          "acceptedAnswer": { "@type": "Answer", "text": "Not directly. PBIP Documenter reads project folders, in the current format (PBIR and TMDL) and the older one (report.json and model.bim), not the packed binary. In Power BI Desktop use File, Save as, Power BI project (.pbip) to produce a project folder, then point the tool at that folder." }
         },
         {
           "@type": "Question",
@@ -141,7 +141,8 @@ across three consecutive versions.</p>
 <p>The full 24-page specification, the concise one and the rendered PDF are committed to the repository with their
 SHA-256 hashes, generated from a recorded commit of a public sample — so the proof does not expire with a CI
 artifact. The screenshots are tied by hash to the fixture they came from. CI installs the wheel and compares the
-document back to the source inventories. Release artifacts are published only after the acceptance run for that
+document back to the source inventories. The readers are tested on 223 reports and 226 models from 86 public
+repositories, against Microsoft's own model reader. Release artifacts are published only after the acceptance run for that
 exact commit has passed, each listed with its hash.</p>
 
 <h3>An agent can drive it, and so can a double-click</h3>
@@ -151,8 +152,8 @@ The same tool ships as a Windows zip that a Power BI author can unzip and double
 
 <h3>It runs on your machine and tells you what it cannot do</h3>
 <p>Core generation reads local files only: no tenant, no sign-in, no upload, no service in the middle, Apache-2.0.
-And the limits are printed rather than hidden — the TMDL parser is a pragmatic one and every result says
-<code>full_tmdl_grammar_verified: false</code>, PDFs are rendered by LibreOffice so they do not certify Word's exact
+And the limits are printed rather than hidden — a Power BI feature this version does not know is listed in the document
+by its type, PDFs are rendered by LibreOffice so they do not certify Word's exact
 pagination, and <code>.pbix</code> is not read. Judge this project on those five points, and judge the alternatives the same
 way.</p>
 
@@ -174,8 +175,9 @@ it from the repository URL.</p>
   <tr><th>Section</th><th>Generated from your source</th></tr>
   <tr><td><strong>Native editable Word diagrams</strong></td><td>Model relationships, source lineage and report-page wireframes as DrawingML shapes, connectors and text — not flattened images.</td></tr>
   <tr><td><strong>Data lineage and model architecture</strong></td><td>Source → staging queries → loaded tables → report usage, with relationships, columns, roles and partitions.</td></tr>
-  <tr><td><strong>DAX and Power Query</strong></td><td>Measure inventories, DAX expressions, M transformations, hierarchies and calculation groups; expanded source in full mode.</td></tr>
-  <tr><td><strong>Report reverse-engineering</strong></td><td>PBIR-derived page wireframes, visual types and positions, field bindings, filters, bookmarks and navigation actions.</td></tr>
+  <tr><td><strong>DAX and Power Query</strong></td><td>Measures with their descriptions, calculated columns, calculation groups, DAX functions and M transformations; the full code in full mode.</td></tr>
+  <tr><td><strong>Security roles</strong></td><td>Which rows each role sees, and which tables and columns are hidden from it.</td></tr>
+  <tr><td><strong>Report reverse-engineering</strong></td><td>Page wireframes, visual titles, types and positions, field bindings, filters in plain words, report measures, hidden items, bookmarks and navigation actions.</td></tr>
   <tr><td><strong>Technical quality insights</strong></td><td>Categorised observations, warnings and review opportunities for maintenance and handover.</td></tr>
   <tr><td><strong>Living documentation</strong></td><td>Regenerate after every change: owners, purpose, scope, refresh and support details are carried into the new version, a changed source is flagged for review, and the previous document is never modified.</td></tr>
 </table>
@@ -201,7 +203,7 @@ repository, and committed so the evidence does not expire:</p>
 </div>
 <p>The images above are only previews. In that Contoso document itself there are <strong>9 grouped diagrams,
 109 native shape elements, 19 connector endpoint pairs and
-no diagram stored as a picture</strong>. Source-based acceptance for the example: 12 tables, 55 measures,
+no diagram stored as a picture</strong>. Source-based acceptance for the example: 13 tables, 55 measures,
 19 relationships, 5 report pages, 54 visuals.</p>
 
 <h2 id="agents">Built for agentic development</h2>
@@ -223,7 +225,8 @@ Return the exact document path and any limitations.</code></pre>
       and page-by-page report wireframes, all as editable Word objects you can rework before handover.</dd>
 
   <dt>Can it document a <code>.pbix</code> file?</dt>
-  <dd>Not directly: it reads the open PBIP / PBIR / TMDL format, not the packed binary. In Power BI Desktop use
+  <dd>Not directly: it reads project folders, in the current format (PBIR and TMDL) and the older one
+      (<code>report.json</code> and <code>model.bim</code>), not the packed binary. In Power BI Desktop use
       <em>File → Save as → Power BI project (.pbip)</em> to produce a project folder, then point the tool at that
       folder; older Desktop versions need that save option switched on in preview features first.</dd>
 

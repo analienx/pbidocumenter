@@ -50,7 +50,7 @@ The result also includes [categorized technical observations](images/showcase/te
 
 | Inventory | Exact source-to-document verification |
 | :-- | --: |
-| Tables | **12 of 12** |
+| Tables | **13 of 13** |
 | Measures, including owning tables | **55 of 55** |
 | Relationship endpoints | **19 of 19** |
 | Report pages | **5 of 5** |

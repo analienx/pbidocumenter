@@ -52,6 +52,11 @@ class Facts(dict[str, dict[tuple[Any, ...], str]]):
         self.setdefault(kind, {})[fact] = where
 
 
+def last_part(name: str) -> str:
+    """Microsoft's library cuts Half.Of down to Of when the file has no quotes around it. The document keeps it all."""
+    return name.rpartition(".")[2]
+
+
 def words(value: Any) -> str:
     """The text on one line, so that only the words count."""
     return " ".join(layout(value).split())
@@ -154,8 +159,9 @@ def microsoft_model(database: dict[str, Any]) -> Facts:
                     facts.add("hidden by a role", here, name, permission["name"], column["name"])
     for kind, collection in (("shared queries", "expressions"), ("DAX functions", "functions")):
         for i, item in enumerate(model.get(collection) or []):
-            facts.add(kind, f"{collection}[{i}]", item["name"], words(item.get("expression")))
-            described(collection, f"{collection}[{i}]", item, item["name"])
+            name = last_part(item["name"]) if collection == "functions" else item["name"]
+            facts.add(kind, f"{collection}[{i}]", name, words(item.get("expression")))
+            described(collection, f"{collection}[{i}]", item, name)
     for i, perspective in enumerate(model.get("perspectives") or []):
         for table in perspective.get("tables") or []:
             for kind in ("columns", "measures", "hierarchies"):
@@ -278,8 +284,9 @@ def our_model(sm: dict[str, Any]) -> Facts:
             facts.add("hidden by a role", "", name, hidden["table"], hidden.get("column"))
     for kind, ours, body in (("shared queries", "expressions", "expression"), ("DAX functions", "functions", "body")):
         for item in sm.get(ours) or []:
-            facts.add(kind, "", item["name"], words(item.get(body)))
-            described(ours, item, item["name"])
+            name = last_part(item["name"]) if ours == "functions" else item["name"]
+            facts.add(kind, "", name, words(item.get(body)))
+            described(ours, item, name)
     for perspective in sm.get("perspectives") or []:
         for table in perspective["tables"]:
             for kind in ("columns", "measures", "hierarchies"):

@@ -10,6 +10,7 @@ from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Pt
+from docx.text.paragraph import Paragraph
 
 from pbip_documenter.config import _COMPACT_ROWS_PER_PAGE, BEAUTIFY, CW, FONT, FONT_CODE, C
 from pbip_documenter.docx_render.styles import (
@@ -304,8 +305,13 @@ def data_table(
 def code_block(doc: typing.Any, code: typing.Any, label: typing.Any = None) -> typing.Any:
     if label:
         h4(doc, label)
+    p = None
     for line in code.strip().split("\n"):
-        p = doc.add_paragraph()
+        if p is None:
+            p = doc.add_paragraph()
+        else:  # add_paragraph() searches the whole document for its end, which is slow for thousands of lines
+            p._p.addnext(following := OxmlElement("w:p"))
+            p = Paragraph(following, p._parent)
         pPr = p._p.get_or_add_pPr()
         pPr.append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="{C.LGRAY}" w:val="clear"/>'))
         pPr.append(

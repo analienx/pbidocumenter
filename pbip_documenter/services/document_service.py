@@ -1513,7 +1513,7 @@ def build_doc(
                 if s.get("is_hidden"):
                     notes.append("hidden")
                 for field in s.get("fields") or [{}]:
-                    frows.append([field.get("label") or "\u2014", ", ".join(notes)])
+                    frows.append([field.get("label") or "\u2014", ", ".join(notes), s.get("title")])
             # Small tables should stay with their heading when they fit on one page.
             tbl_h = estimate_table_block_h(len(frows), compact=True, has_heading=True)
             if should_page_break(_page_h - _y, tbl_h, _page_h):
@@ -1521,7 +1521,7 @@ def build_doc(
                 _y = 0.0
             p_h4_f = h4(doc, "Slicers")
             p_h4_f.paragraph_format.keep_with_next = True
-            data_table(doc, ["Slicer Field", "Slicer Type"], frows, [5534, 4500], compact=True)
+            _table_with_extras(doc, ["Slicer Field", "Slicer Type"], [3900, 3134], frows, {"Title": 3000})
             _y += tbl_h
 
         if dvis:

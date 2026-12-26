@@ -84,7 +84,7 @@ Look before you install. These files were generated from the fictional **Contoso
 
 The images above are previews. In the Word file these are **native shapes and connectors, not pictures**: you can move a box, change its text or restyle it. The Contoso document holds 9 grouped diagrams, 109 native shape elements, 19 connector endpoint pairs and no diagram stored as a picture. [How the diagrams are built](docs/ARCHITECTURE.md#native-word-diagrams--not-static-images).
 
-<sub>CI compares this document with its source: 12 tables · 55 measures · 19 relationships · 5 pages · 54 visuals. [Evidence](docs/EXAMPLES.md#verified-against-the-original-pbip) · [Checksums](docs/samples/README.md)</sub>
+<sub>CI compares this document with its source: 13 tables · 55 measures · 19 relationships · 5 pages · 54 visuals. [Evidence](docs/EXAMPLES.md#verified-against-the-original-pbip) · [Checksums](docs/samples/README.md)</sub>
 
 ## What you get
 
@@ -92,8 +92,9 @@ The images above are previews. In the Word file these are **native shapes and co
 | :-- | :-- |
 | **Model relationships** | An overview of which table filters which, then a figure per filtered table with the joined columns. |
 | **Data lineage** | Which source and staging query feeds each table, read from the Power Query code, and how many report pages use the table. |
-| **DAX and Power Query** | Every measure and query, with the full code in full mode. Hierarchies, roles and calculation groups where present. |
-| **Report pages** | A wireframe of each page, with visuals, field bindings, filters, bookmarks and navigation. |
+| **DAX and Power Query** | Every measure with its description, and every query, calculated column, calculation group and DAX function, with the full code in full mode. |
+| **Security** | Which rows each role sees, and which tables and columns are hidden from it. |
+| **Report pages** | A wireframe of each page, with visuals and their fields, filters in plain words, hidden items, report measures, bookmarks and navigation. |
 | **Technical observations** | Warnings and review opportunities, grouped for maintenance and handover. |
 | **Living documentation** | Your own text is carried into the next version. |
 | **Your branding** | Your logo in the page header, and your own Word template if you have one. |
@@ -146,13 +147,17 @@ flowchart LR
 
 Generation is **local and read-only**. Each document is a snapshot of the source, not a live connection to Power BI.
 
-**Known limits:** the built-in TMDL parser is lightweight and does not cover Microsoft's full grammar. CI checks page layout with LibreOffice, so page breaks in Microsoft Word can differ. [Architecture, trust boundaries and acceptance](docs/ARCHITECTURE.md).
+**Checked on real projects:** each change of the readers is tested on 223 reports and 226 models from 86 public repositories. What is read from the models is compared with [Microsoft's own model reader](https://learn.microsoft.com/analysis-services/tom/introduction-to-the-tabular-object-model-tom-in-analysis-services-amo), and the documents are searched for it. [How the check works](docs/ARCHITECTURE.md#checked-on-public-projects).
+
+**Known limits:** a feature this version does not know is listed by its type under Technical observations, not described. CI checks page layout with LibreOffice, so page breaks in Microsoft Word can differ. [Architecture, trust boundaries and acceptance](docs/ARCHITECTURE.md).
 
 ## Frequently asked questions
 
 **How do I document a Power BI report in Word?** Save the report as a PBIP project, then run `pbip-documenter "<project folder>" --mode full`. You get a Word design specification with the semantic model, relationships, DAX measures, Power Query lineage and page-by-page report wireframes.
 
-**Can it document a `.pbix` file?** Not directly: it reads the open PBIP / PBIR / TMDL format, not the packed binary. In Power BI Desktop use *File → Save as → Power BI project (`.pbip`)* to produce a project folder, then point the tool at that folder. Older Desktop versions need that save option switched on in preview features first.
+**Which project formats does it read?** Power BI projects in the current format (PBIR and TMDL) and in the older one (`report.json` and `model.bim`).
+
+**Can it document a `.pbix` file?** Not directly: it reads project folders, not the packed binary. In Power BI Desktop use *File → Save as → Power BI project (`.pbip`)* to produce a project folder, then point the tool at that folder. Older Desktop versions need that save option switched on in preview features first.
 
 **Does it need Power BI Desktop, a Fabric capacity or a tenant connection?** No. It reads the local files only, with no sign-in. The optional [inventory enrichment](docs/INVENTORY.md) can add Power BI Service and Jira context if you want it.
 

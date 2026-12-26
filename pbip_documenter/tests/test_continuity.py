@@ -787,10 +787,10 @@ def test_a_plain_run_after_an_upgrade_refreshes_the_document_once(
     assert only(gen(capsys, project, out)[1])["status"] == "current"
 
 
-def test_a_real_document_of_the_previous_release_is_refreshed_by_a_plain_run(
+def test_a_real_document_of_an_earlier_release_is_continued_by_a_plain_run(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The published 6.1.2 sample, filled in by an owner: landscape pages, old tables and all."""
+    """The published 6.1.2 sample, filled in by an owner. The project has gained a table and a role since."""
     contoso = Path(__file__).resolve().parents[2] / "examples" / "contoso-retail"
     out = tmp_path / "out"
     v10 = out / "contoso-retail" / "contoso-retail_DesignSpecification_full_v1.0.docx"
@@ -809,13 +809,13 @@ def test_a_real_document_of_the_previous_release_is_refreshed_by_a_plain_run(
     code, result = gen(capsys, contoso, out, "--mode", "full")
     v11 = Path(result["outputs"][0])
     assert code == 0 and v11.name == "contoso-retail_DesignSpecification_full_v1.1.docx"
-    assert [d["code"] for d in result["diagnostics"]] == ["LAYOUT_REFRESHED"]
     report = only(result)
-    assert report["review_items"] == [] and report["contributions"]["not_carried"] == 0
+    assert [item["field"] for item in report["review_items"]] == ["scope"]
+    assert report["contributions"]["not_carried"] == 0
     assert {place: field(v11, place) for place in values} == {place: lines[0] for place, lines in values.items()}
     text = [p.text for p in Document(str(v11)).paragraphs]
     assert text.count("Glossary") == 1 and text.count("GM means gross margin.") == 1
-    assert not any("REVIEW:" in t or "local-only mode" in t for t in text)
+    assert sum("REVIEW:" in t for t in text) == 1 and not any("local-only mode" in t for t in text)
     assert v10.read_bytes() == before
     assert only(gen(capsys, contoso, out, "--mode", "full")[1])["status"] == "current"
 

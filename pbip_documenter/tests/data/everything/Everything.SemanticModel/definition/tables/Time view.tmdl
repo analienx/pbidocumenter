@@ -9,7 +9,7 @@ table 'Time view'
 		calculationItem Now = SELECTEDMEASURE ()
 
 		calculationItem 'Last year' =
-			CALCULATE ( SELECTEDMEASURE (), SAMEPERIODLASTYEAR ( Orders[Ordered on] ) )
+				CALCULATE ( SELECTEDMEASURE (), SAMEPERIODLASTYEAR ( Orders[Ordered on] ) )
 
 			formatStringDefinition = SELECTEDMEASUREFORMATSTRING ()
 

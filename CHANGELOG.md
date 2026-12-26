@@ -1,5 +1,36 @@
 # Changelog
 
+## 6.3.0 — 2026-12-26
+
+**The document now holds what the project holds.** The project files are read by Microsoft's published rules instead of by a list of known patterns, and the result is compared with Microsoft's own model reader on public projects.
+
+### Wrong before, right now
+
+- **Older projects are no longer empty.** Reports saved in the older single-file format (`report.json`) and models saved as `model.bim`, also in `.Dataset` folders, were not opened, so their documents had no pages or no tables.
+- **Security roles say what they hide.** A role that hides tables or columns was described as seeing all data.
+- **Calculation groups list their items.** The number was always 0.
+- **Relationship types.** Many-to-many and one-to-one were shown as if they were ordinary, and the warning about them never came.
+- **DAX code is exact.** It could include lines that belong to the next property, it lost its indentation, and names with an apostrophe were cut.
+- **"Unused" means unused.** Measures and columns that are used by another measure, by sorting, a hierarchy, a role, a relationship, a filter, a field parameter or a sum in a visual were called unused. The advice now follows those references, and says "not referenced in this report or model", because another report may use them.
+- **Page drawings.** Visuals in a group stood in the wrong place, hidden visuals looked visible, and tooltip pages were called drillthrough.
+- DAX functions, saved DAX queries, bookmark groups and the bookmark behind a button were never found.
+
+### New in the document
+
+- **Descriptions** of measures (above each formula in the full document), tables, columns, roles, calculation items and functions. Measures without one are listed as an observation.
+- **Filters in words** on the report, its pages and its visuals, such as `Channel is Online or Retail`.
+- **Report measures and visual calculations**, which live in the report and not in the model.
+- **Calculated columns, KPIs, dynamic formats, detail rows, display folders, incremental refresh, perspectives, translations, calendars** and field parameters.
+- **Pages and visuals:** titles, hidden ones, page types, drillthrough fields, phone layouts, sorting, groups, alt text, synced slicers and web links behind buttons.
+- **What this version does not know is named.** A new Power BI feature is listed under Technical observations and in the command's warnings, by its type only, instead of being left out silently.
+- Left out on purpose: names of role members (only their number is given), credentials, Power BI's internal tags.
+
+### Good to know
+
+- The next plain run gives each existing document one new version. The owner's text is carried over. Only roles that hide something are marked for review, because the earlier text about them was wrong.
+- For the JSON output: tables, measures and pages of older projects now count, and `visuals` no longer counts groups.
+- `scripts/ci_public_projects.py` reads 86 openly licensed public repositories on every change of the readers. Their files are only read during the check; nothing of them is stored or published.
+
 ## 6.2.1 — 2026-12-23
 
 - **One calm colour family.** Royal blue, lime green, bright yellow, hot pink and cyan are replaced by navy, teal, a soft blue and a muted amber, in headings, tables, diagrams, wireframes and observation cards. Rose marks only what the owner still has to fill in, and risks; slicers are teal now. Button labels in wireframes are readable: they were yellow on pale yellow.
