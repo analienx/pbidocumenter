@@ -8,9 +8,10 @@ the rest of the code knows only that.
 
 from __future__ import annotations
 
+import functools
 import json
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -68,10 +69,11 @@ def read_report(folder: Path) -> dict[str, Any]:
     pages: list[dict[str, Any]] = []
     if not (definition / "pages").is_dir():
         problems.append("pages directory not found")
-    for file in sorted((definition / "pages").glob("*/page.json")):
+    for page_folder in sorted(p for p in (definition / "pages").glob("*") if p.is_dir()):
+        file = page_folder / "page.json"
         page, visuals = _json(file), []
         if not isinstance(page, dict) or not page:
-            problems.append(f"ERROR: Could not read page.json in {file.parent.name}")
+            problems.append(f"ERROR: Could not read page.json in {page_folder.name}")
             continue
         for visual_folder in sorted(p for p in (file.parent / "visuals").glob("*") if p.is_dir()):
             visual = _json(visual_folder / "visual.json")
@@ -245,21 +247,36 @@ def references(node: Any, tables: dict[str, Any] | None = None) -> Iterator[tupl
             yield from references(value, tables)
 
 
-def hierarchies(node: Any) -> Iterator[tuple[str, str]]:
+def hierarchies(node: Any, tables: dict[str, Any] | None = None) -> Iterator[tuple[str, str]]:
     """Every (table, hierarchy) that is used below this node."""
     if isinstance(node, list):
         for item in node:
-            yield from hierarchies(item)
+            yield from hierarchies(item, tables)
     elif isinstance(node, dict):
-        table = at(node, "Expression", "SourceRef", "Entity")
-        if isinstance(node.get("Hierarchy"), str) and isinstance(table, str):
-            yield table, node["Hierarchy"]
+        if isinstance(node.get("From"), list):
+            tables = {**(tables or {}), **_aliases(node)}
+        source = at(node, "Expression", "SourceRef")
+        if isinstance(node.get("Hierarchy"), str) and isinstance(source, dict):
+            table = source.get("Entity") or (tables or {}).get(str(source.get("Source")))
+            if isinstance(table, str):
+                yield table, node["Hierarchy"]
         for value in node.values():
-            yield from hierarchies(value)
+            yield from hierarchies(value, tables)
 
 
 class NoWords(Exception):
     """An expression or condition that is newer than this reader."""
+
+
+def _or_no_words(read: Callable[[Any], str]) -> Callable[[Any], str]:
+    """A number outside our lists, or JSON of another shape, must not stop the whole document."""
+    @functools.wraps(read)
+    def safe(node: Any) -> str:
+        try:
+            return read(node)
+        except (LookupError, TypeError, ValueError, AttributeError):
+            raise NoWords("in an unexpected form") from None
+    return safe
 
 
 def _kind(node: Any) -> tuple[str, dict[str, Any]]:
@@ -270,6 +287,7 @@ def _kind(node: Any) -> tuple[str, dict[str, Any]]:
     raise NoWords(next(iter(node), "nothing") if isinstance(node, dict) else "nothing")
 
 
+@_or_no_words
 def label(node: Any) -> str:
     """A field expression in words: ``Sum of Sales[Quantity]``. Raises NoWords for a kind that is unknown."""
     kind, inner = _kind(node)
@@ -304,7 +322,8 @@ def label(node: Any) -> str:
 # ---- filters -----------------------------------------------------------------------------------------------------
 
 
-def condition(item: dict[str, Any]) -> str:
+@_or_no_words
+def condition(item: Any) -> str:
     """What a filter lets through, without the name of its own field: ``is Bikes or Helmets``. Raises NoWords."""
     tables = _aliases(item.get("filter"))
     parts = [_full(part.get("Condition"), tables) for part in items(item, "filter", "Where")]
@@ -371,7 +390,8 @@ def _value(node: Any) -> str:
     if kind == "DateSpan" and "Literal" in (inner.get("Expression") or {}):
         return _value(inner["Expression"])
     if (shift := _shift(node)) is not None:
-        return _period(node, node) or _moment(shift)
+        span = kind == "DateSpan" and shift not in ([(-1, 0)], [(1, 0)])  # those are "yesterday" and "tomorrow"
+        return (_period(node, node) if span else None) or _moment(shift)
     return label(node)
 
 

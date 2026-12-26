@@ -269,7 +269,7 @@ def looks_like_personal_name(name: str) -> typing.Any:
     rather than a functional role name (e.g., 'Manager', 'Admin', 'Readers').
 
     Detection criteria:
-    - Starts with a common first name or an initial, followed by another name
+    - Contains a common first name, or starts with an initial and its dot
     - Not in UPPERCASE (functional roles often are)
     - Not a single word that looks like an acronym
     """
@@ -283,9 +283,9 @@ def looks_like_personal_name(name: str) -> typing.Any:
     if len(words) == 1:
         return name_lower in COMMON_FIRST_NAMES and not name.isupper()
 
-    # "Regional Manager" and "Sales Team" are functions, so capital letters alone say nothing. People: "Emily Doe", "J. Smith".
-    first = words[0].rstrip(".")
-    return (first.lower() in COMMON_FIRST_NAMES or len(first) == 1) and words[1][:1].isupper() and not name.isupper()
+    # "Regional Manager" and "Sales Team" are functions, so capital letters alone say nothing.
+    first_name = any(word.strip(".,").lower() in COMMON_FIRST_NAMES for word in words)
+    return (first_name or bool(re.match(r"[A-Z]\. ?[A-Z]", name))) and not name.isupper()
 
 
 def estimate_parser_confidence(sm: dict) -> typing.Any:
@@ -1363,8 +1363,12 @@ def generate_copilot_input_md(summary: dict) -> typing.Any:
                         lines.append("    ```")
                     else:
                         lines.append(f"  - `{table_name}`: `{filter_expr}`")
-            else:
-                lines.append("- **Table Filters:** None (full access to all tables)")
+            hidden = role.get("hidden_objects") or []
+            if hidden:
+                lines.append("- **Hidden From This Role:** " + ", ".join(
+                    f"`{o['table']}[{o['column']}]`" if o.get("column") else f"`{o['table']}`" for o in hidden))
+            if not table_perms:
+                lines.append("- **Table Filters:** None" + ("" if hidden else " (full access to all tables)"))
             lines.append("")
 
     rels = sm.get("relationships", [])

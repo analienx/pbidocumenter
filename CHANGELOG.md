@@ -19,6 +19,7 @@
 ### New in the document
 
 - **Descriptions** of measures (above each formula in the full document), tables, columns, roles, calculation items and functions. Measures without one are listed as an observation.
+- The text summary for AI assistants also says what a role hides, instead of "full access".
 - **Hierarchies are drawn** level by level in the full document, as native Word shapes.
 - **One look for everything with code** in the full document: where it lives, its name, what it is for, then the formula. The short document keeps names and descriptions, and leaves out identifiers and tooltip fields.
 - **Tables say more in less room.** Column settings are named only where somebody set them, fields of a visual are grouped by what they are used for, and visual types have readable names. The date tables that Power BI makes by itself are counted, not repeated in detail.

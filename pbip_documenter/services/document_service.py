@@ -323,8 +323,8 @@ def _render_hierarchies(doc: typing.Any, tables: typing.Any) -> None:
     h3(doc, "Hierarchies").paragraph_format.keep_with_next = True
     listed = insert_hierarchies(doc, found)
     rows = [[table, h["name"] + (" (hidden)" if h.get("is_hidden") else ""),
-             " \u203a ".join(level["name"] if level.get("column") in (None, level["name"])
-                             else f"{level['name']} ({level['column']})" for level in h.get("levels") or []),
+             " \u203a ".join(level.get("name") or "?" if level.get("column") in (None, level.get("name"))
+                             else f"{level.get('name') or '?'} ({level['column']})" for level in h.get("levels") or []),
              h.get("description")] for table, h in found if h.get("description") or (table, h) in listed]
     if rows:
         _table_with_extras(doc, ["Table", "Hierarchy", "Levels"], [1800, 1800, 3000], rows, {"Description": 3434})

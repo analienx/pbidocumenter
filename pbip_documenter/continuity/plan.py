@@ -186,7 +186,9 @@ def _describe(path: Path) -> Previous:
                     document_sha=actual, doc=doc)
 
 
-def _candidates(search_dir: Path, identity: str, logical_id: str | None, report_name: str) -> list[Previous]:
+def _candidates(
+    search_dir: Path, identities: Collection[str], logical_id: str | None, report_name: str
+) -> list[Previous]:
     if not search_dir.is_dir():
         return []
     found: list[Previous] = []
@@ -205,7 +207,7 @@ def _candidates(search_dir: Path, identity: str, logical_id: str | None, report_
         except package.PackageError:
             continue
         if meta is not None:
-            if meta["identity"] == identity:
+            if meta["identity"] in identities:
                 found.append(_describe(path))
         elif "_DesignSpecification_" in path.name:
             try:
@@ -277,7 +279,7 @@ def _moved_from(
         if not any(folder.glob("*_DesignSpecification_*.docx")):
             continue
         try:
-            head = choose_head([c for c in _candidates(folder, identity, None, report_name) if c.meta], mode)
+            head = choose_head([c for c in _candidates(folder, (identity,), None, report_name) if c.meta], mode)
         except ContinuityError:
             return None
         if head and _row_text(head.doc, "Solution / Report Name").casefold() == report_name.casefold():
@@ -500,11 +502,14 @@ def make_plan(
     *, project_name: str, summary: dict[str, Any], source_sha256: str, mode: str, template: Path | None,
     logo: Path | None, search_dir: Path, explicit_output: Path | None, previous: Path | None, fresh: bool,
     force: bool, document_version: str | None, no_overwrite: bool = False, others: Collection[str] = (),
+    older_sha256: str | None = None,
 ) -> Plan:
     report = summary.get("report") or {}
     logical = report.get("logical_id") if valid_id(report.get("logical_id")) else None
     report_name = report.get("display_name", summary.get("project_name", ""))  # as the document's title cell
     identity = identity_of(summary, project_name)
+    # A document written before the report had an ID, or before its ID was read, goes by the project's name.
+    identities = (identity, identity_of({}, project_name))
     groups, config = compute_groups(summary), config_sha(mode, template, logo)
     chosen: Previous | None = None
     moved = False
@@ -519,14 +524,14 @@ def make_plan(
     if not fresh:
         if previous is not None:
             chosen = _describe(previous)
-            if chosen.meta is not None and chosen.meta["identity"] != identity:
+            if chosen.meta is not None and chosen.meta["identity"] not in identities:
                 raise ContinuityError("PREDECESSOR_IDENTITY_MISMATCH",
                                       "The previous document belongs to a different report", previous.name)
             if chosen.meta is None and not _legacy_matches(chosen.doc, logical, report_name):
                 raise ContinuityError("PREDECESSOR_IDENTITY_MISMATCH",
                                       "The previous document belongs to a different report", previous.name)
         else:
-            chosen = choose_head(_candidates(search_dir, identity, logical, report_name), mode)
+            chosen = choose_head(_candidates(search_dir, identities, logical, report_name), mode)
             if chosen is None and explicit_output is None:
                 chosen = _moved_from(search_dir, identity, report_name, mode, others)
                 moved = chosen is not None
@@ -550,7 +555,8 @@ def make_plan(
     plan.previous, plan.moved = chosen, moved
     meta = chosen.meta
     wanted_elsewhere = explicit_output is not None and explicit_output.resolve() != chosen.path.resolve()
-    unchanged = bool(meta and not force and document_version is None and meta["source_sha256"] == source_sha256
+    unchanged = bool(meta and not force and document_version is None
+                     and meta["source_sha256"] in (source_sha256, older_sha256)
                      and meta["config_sha256"] == config and not wanted_elsewhere)
     refresh = unchanged and meta is not None and _written_before_output_changed(meta)
     extra = {"doc.cmdb_id": tuple(re.escape(v) for v in (logical, "—", "(not found)") if v)}

@@ -213,6 +213,7 @@ def inventory(summary: dict[str, Any], *, details: bool = False) -> dict[str, An
 
 
 _SOURCE_SUFFIXES = {".pbip", ".pbir", ".pbism", ".pbidataset", ".tmdl", ".bim", ".dax"}
+_SINCE_6_3 = {".pbidataset", ".dax"}
 _SOURCE_JSON = {"diagramLayout.json", "report.json", "model.json", "dataModelSchema.json"}
 
 
@@ -292,11 +293,16 @@ def _sources_under(root: Path) -> list[Path]:
     return result
 
 
-def source_fingerprint(project: PbipProject) -> str:
-    """SHA256 over PBIP source paths and bytes, excluding unrelated files."""
+def source_fingerprint(project: PbipProject, *, before_6_3: bool = False) -> str:
+    """SHA256 over PBIP source paths and bytes, excluding unrelated files.
+
+    Releases before 6.3 did not count every kind of file; ``before_6_3`` gives the value that they stored.
+    """
     digest = hashlib.sha256()
     root = project.project_dir.resolve()
     for file in _source_files(project):
+        if before_6_3 and file.suffix.lower() in _SINCE_6_3:
+            continue
         relative = _posix(file, root).encode("utf-8")
         # Length-delimited, so no combination of a file name and its content can imitate another pair.
         digest.update(f"{len(relative)}:{file.stat().st_size}:".encode())

@@ -787,6 +787,37 @@ def test_a_plain_run_after_an_upgrade_refreshes_the_document_once(
     assert only(gen(capsys, project, out)[1])["status"] == "current"
 
 
+def test_saved_dax_queries_do_not_count_as_a_change_after_an_upgrade(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Releases before 6.3 left these files out of the fingerprint that they stored."""
+    out = tmp_path / "out"
+    with monkeypatch.context() as older:
+        _older_release(older)
+        gen(capsys, project, out)
+    (next(project.glob("*.SemanticModel")) / "DAXQueries").mkdir()
+    query = next(project.glob("*.SemanticModel")) / "DAXQueries" / "Query 1.dax"
+    query.write_text("EVALUATE Sales", encoding="utf-8")
+    assert [d["code"] for d in gen(capsys, project, out)[1]["diagnostics"]] == ["LAYOUT_REFRESHED"]
+    query.write_text("EVALUATE Orders", encoding="utf-8")
+    assert only(gen(capsys, project, out)[1])["status"] == "continue"
+
+
+def test_a_report_that_gets_an_id_keeps_its_document(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    project, out = _report_project(tmp_path, "sales", "1b2c3d4e-0000-4000-8000-000000000001"), tmp_path / "out"
+    platform = project / "Sales.Report" / ".platform"
+    known = platform.read_bytes()
+    platform.unlink()
+    first = Path(gen(capsys, project, out)[1]["outputs"][0])
+    edit(first, first, {OWNER: ["Jane Owner"]})
+    platform.write_bytes(known)
+    code, second = gen(capsys, project, out)
+    assert code == 0 and field(Path(second["outputs"][0]), OWNER) == "Jane Owner"
+    assert second["outputs"][0].endswith("_v1.1.docx")
+
+
 def test_a_real_document_of_an_earlier_release_is_continued_by_a_plain_run(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:

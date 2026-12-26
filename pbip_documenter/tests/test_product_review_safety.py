@@ -50,6 +50,14 @@ def test_malformed_existing_pbir_fails_closed(
     build.assert_not_called()
 
 
+def test_a_page_folder_without_its_page_json_fails_closed(tmp_path: Path) -> None:
+    project = make_pbir(tmp_path)
+    next(project.rglob("page.json")).unlink()
+    warnings = build_project_summary(PbipProject(project))["report"]["warnings"]
+    assert any(str(w).startswith("ERROR: Could not read page.json") for w in warnings)
+    assert cli.main([str(project), "--output", str(tmp_path / "bad.docx")]) != 0
+
+
 def test_valid_pbir_visual_still_succeeds(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     project = make_pbir(tmp_path)
     summary = build_project_summary(PbipProject(project))

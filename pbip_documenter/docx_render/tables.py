@@ -288,14 +288,17 @@ def data_table(
         _run(p, hdr, size=fsz, bold=True, color=C.PACIFIC)
     # Asking the table for each cell anew is slow.
     for ri, (table_row, row) in enumerate(zip(list(t.rows)[1:], rows, strict=True)):
-        table_row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))  # a row stays on one page
+        lines = max((sum(1 + len(line) * 90 // width for line in str(val or "").split("\n"))
+                     for val, width in zip(row, ws, strict=False)), default=0)
+        if lines < 40:  # a row stays on one page, unless it could be longer than a page: Word may cut that off
+            table_row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
         for ci, (c, val) in enumerate(zip(table_row.cells, row, strict=False)):
             _set_w(c, ws[ci])
             _margins(c, rtb, rtb, plr, plr)
             p = c.paragraphs[0]
             p.paragraph_format.space_before = p.paragraph_format.space_after = Pt(0)
             p.paragraph_format.line_spacing = 1.0
-            if ri == len(rows) - 2:  # the last row is never alone on a page
+            if ri < len(rows) - 1 and ri in (0, len(rows) - 2):  # neither end of a table is alone on a page
                 p.paragraph_format.keep_with_next = True
             if val:
                 _run(p, str(val), size=fsz, color=C.CHARCOAL)

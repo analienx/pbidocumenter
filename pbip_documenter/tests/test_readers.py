@@ -12,18 +12,21 @@ from typing import Any
 
 import pytest
 from docx import Document
+from docx.oxml.ns import qn
 
 from copiloter import (
     PbipProject,
     ReportExtractor,
     SemanticModelExtractor,
     build_project_summary,
+    generate_copilot_input_md,
     looks_like_personal_name,
 )
 from pbip_documenter import cli
 from pbip_documenter.analysis import pbir, tmdl
 from pbip_documenter.analysis.dax import dax_references, used_items
 from pbip_documenter.analysis.schema import insert_hierarchies
+from pbip_documenter.docx_render.tables import data_table
 
 EVERYTHING = Path(__file__).parent / "data" / "everything"
 
@@ -173,6 +176,10 @@ def moment(*shifts: tuple[int, int], unit: int = 0) -> dict[str, Any]:
      "is in this year"),
     ({"Between": {"Expression": COLUMN, "LowerBound": moment(), "UpperBound": moment((-1, 0), (7, 0))}},
      "is in the next 7 days"),
+    ({"Comparison": {"ComparisonKind": 1, "Left": COLUMN, "Right": moment((-1, 0))["DateSpan"]["Expression"]}},
+     "is more than yesterday"),
+    ({"Comparison": {"ComparisonKind": 0, "Left": COLUMN, "Right": moment((-1, 2), unit=2)}},
+     "is in the last 1 month, without this month"),
 ])
 def test_a_condition_in_words(where: dict[str, Any], words: str) -> None:
     item = {"field": FIELD, "filter": {"From": [{"Name": "t", "Entity": "T"}], "Where": [{"Condition": where}]}}
@@ -185,6 +192,30 @@ def test_a_condition_that_is_newer_than_the_reader_is_reported_and_not_guessed()
         {"field": FIELD, "filter": {"From": [], "Where": [{"Condition": {"Sounds": {"Like": 1}}}]}}]}})
     assert entry["condition_unknown"] is True
     assert reader.unknown == {"filter Sounds": 1}
+
+
+@pytest.mark.parametrize("node", [
+    {"Comparison": {"ComparisonKind": 9, "Left": COLUMN, "Right": literal("1L")}},
+    {"Not": {"Expression": {"Comparison": {"ComparisonKind": 9, "Left": COLUMN, "Right": literal("1L")}}}},
+    {"Comparison": {"ComparisonKind": 1, "Left": COLUMN, "Right": moment((-2, 99))}},
+    {"Comparison": {"ComparisonKind": 1, "Left": COLUMN, "Right": moment((-2, "soon"))}},  # type: ignore[arg-type]
+    {"In": {"Expressions": [{"Arithmetic": {"Left": COLUMN, "Right": COLUMN, "Operator": 9}}], "Values": []}},
+])
+def test_a_number_outside_the_lists_never_stops_the_document(node: dict[str, Any]) -> None:
+    with pytest.raises(pbir.NoWords):
+        pbir.condition({"field": FIELD, "filter": {"From": [], "Where": [{"Condition": node}]}})
+
+
+def test_a_hierarchy_is_found_behind_the_short_name_of_a_query() -> None:
+    level = {"HierarchyLevel": {"Expression": {"Hierarchy": {
+        "Expression": {"SourceRef": {"Source": "d"}}, "Hierarchy": "Calendar"}}, "Level": "Year"}}
+    query = {"From": [{"Name": "d", "Entity": "Date"}], "Select": [level]}
+    assert list(pbir.hierarchies([{"prototypeQuery": query}])) == [("Date", "Calendar")]
+
+
+def test_a_role_that_hides_something_is_not_called_full_access(summary: dict[str, Any]) -> None:
+    text = generate_copilot_input_md(summary)
+    assert "**Hidden From This Role:**" in text and "home[Street]" in text
 
 
 def test_the_older_report_format_gives_the_same_kind_of_result(tmp_path: Path) -> None:
@@ -258,9 +289,16 @@ def test_hierarchies_are_drawn_when_their_levels_fit_across_the_page() -> None:
 
 
 @pytest.mark.parametrize(("name", "person"), [
-    ("Emily Doe", True), ("J. Smith", True), ("Regional Manager", False), ("Sales Team", False), ("ADMIN", False)])
+    ("Emily Doe", True), ("J. Smith", True), ("Smith John", True), ("Doe, Emily", True), ("A Team", False),
+    ("Regional Manager", False), ("Sales Team", False), ("ADMIN", False)])
 def test_only_names_of_people_are_called_so(name: str, person: bool) -> None:
     assert bool(looks_like_personal_name(name)) is person
+
+
+def test_only_a_row_that_fits_on_a_page_is_kept_together() -> None:
+    table = data_table(Document(), ["Name", "Fields"], [["a", "short"], ["b", "Sales[Amount], " * 900]], [2000, 6000])
+    kept = [row._tr.trPr is not None and row._tr.trPr.find(qn("w:cantSplit")) is not None for row in table.rows]
+    assert kept == [False, True, False]
 
 
 @pytest.mark.parametrize("mode", ["default", "full"])
