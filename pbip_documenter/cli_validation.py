@@ -141,7 +141,8 @@ def validate_project(project: PbipProject, *, strict: bool = False) -> tuple[dic
         table_dir = definition / "tables"
         tables = sorted(table_dir.glob("*.tmdl")) if table_dir.is_dir() else []
         if not definition.is_dir():
-            findings.append(diagnostic("TMDL_DEFINITION_MISSING", "warning", "No TMDL definition directory; model may use another serialization"))
+            if not (project.semantic_model_dir / "model.bim").is_file():
+                findings.append(diagnostic("TMDL_DEFINITION_MISSING", "warning", "No TMDL definition directory; model may use another serialization"))
         elif not tables:
             findings.append(diagnostic("TMDL_TABLES_MISSING", "warning", "No table TMDL files found"))
         for table in tables:
@@ -211,7 +212,8 @@ def inventory(summary: dict[str, Any], *, details: bool = False) -> dict[str, An
     return result
 
 
-_SOURCE_SUFFIXES = {".pbip", ".pbir", ".pbism", ".tmdl", ".bim"}  # .bim: the legacy single-file model
+_SOURCE_SUFFIXES = {".pbip", ".pbir", ".pbism", ".pbidataset", ".tmdl", ".bim", ".dax"}
+_SINCE_6_3 = {".pbidataset", ".dax"}
 _SOURCE_JSON = {"diagramLayout.json", "report.json", "model.json", "dataModelSchema.json"}
 
 
@@ -291,11 +293,16 @@ def _sources_under(root: Path) -> list[Path]:
     return result
 
 
-def source_fingerprint(project: PbipProject) -> str:
-    """SHA256 over PBIP source paths and bytes, excluding unrelated files."""
+def source_fingerprint(project: PbipProject, *, before_6_3: bool = False) -> str:
+    """SHA256 over PBIP source paths and bytes, excluding unrelated files.
+
+    Releases before 6.3 did not count every kind of file; ``before_6_3`` gives the value that they stored.
+    """
     digest = hashlib.sha256()
     root = project.project_dir.resolve()
     for file in _source_files(project):
+        if before_6_3 and file.suffix.lower() in _SINCE_6_3:
+            continue
         relative = _posix(file, root).encode("utf-8")
         # Length-delimited, so no combination of a file name and its content can imitate another pair.
         digest.update(f"{len(relative)}:{file.stat().st_size}:".encode())

@@ -1,0 +1,110 @@
+/// Every order line,
+/// one row each.
+table Orders
+	lineageTag: 20000000-0000-4000-8000-000000000001
+
+	/// Money that customers paid, without tax.
+	measure Revenue = SUM ( Orders[Amount] )
+		formatString: #,0.00
+		displayFolder: Money
+		lineageTag: 20000000-0000-4000-8000-000000000002
+
+		detailRowsDefinition = SELECTCOLUMNS ( Orders, "Order", Orders[Order key] )
+
+	/// Revenue against its goal.
+	/// The goal is ten percent more than last year.
+	measure 'Revenue vs. goal' = ```
+			VAR Goal = [Hidden goal]
+
+			RETURN
+			    DIVIDE ( [Revenue], Goal )
+			```
+		displayFolder: Money\\Goals
+		lineageTag: 20000000-0000-4000-8000-000000000003
+
+		formatStringDefinition =
+				IF ( [Revenue] > 1, "0 %", "0.0 %" )
+
+		kpi
+			targetFormatString: 0.0
+			statusGraphic: Three Circles Colored
+
+			targetExpression = [Hidden goal]
+
+			statusExpression =
+					IF ( [Revenue] > [Hidden goal], 1, -1 )
+
+			trendExpression = 1
+
+	measure 'Hidden goal' = 1.1 * CALCULATE ( [Revenue], SAMEPERIODLASTYEAR ( Orders[Ordered on] ) )
+		isHidden
+		lineageTag: 20000000-0000-4000-8000-000000000004
+
+	measure 'By hand' =
+		VAR One = 1
+		RETURN One
+
+	column 'Order key'
+		dataType: int64
+		isHidden
+		isKey
+		lineageTag: 20000000-0000-4000-8000-000000000005
+		summarizeBy: none
+		sourceColumn: Order key
+
+	column 'Customer key'
+		dataType: int64
+		lineageTag: 20000000-0000-4000-8000-000000000006
+		summarizeBy: none
+		sourceColumn: Customer key
+
+	column Region
+		dataType: string
+		lineageTag: 20000000-0000-4000-8000-000000000007
+		summarizeBy: none
+		sourceColumn: Region
+
+	column 'Ordered on'
+		dataType: dateTime
+		formatString: Short Date
+		lineageTag: 20000000-0000-4000-8000-000000000008
+		summarizeBy: none
+		sourceColumn: Ordered on
+
+	/// What the customer paid.
+	column Amount
+		dataType: decimal
+		displayFolder: Money
+		lineageTag: 20000000-0000-4000-8000-000000000009
+		summarizeBy: sum
+		sourceColumn: Amount
+
+	/// Large orders get a personal call.
+	column 'Is large' = Orders[Amount] > 1000
+		dataType: boolean
+		lineageTag: 20000000-0000-4000-8000-00000000000a
+		summarizeBy: none
+
+	partition Orders = m
+		mode: import
+		queryGroup: 'Raw data'
+		source =
+				let
+				    Source = #"Raw orders",
+				    Recent = Table.SelectRows(Source, each [Ordered on] >= RangeStart and [Ordered on] < RangeEnd)
+				in
+				    Recent
+
+	refreshPolicy
+		policyType: basic
+		rollingWindowGranularity: year
+		rollingWindowPeriods: 5
+		incrementalGranularity: day
+		incrementalPeriods: 10
+		sourceExpression =
+				let
+				    Source = #"Raw orders"
+				in
+				    Source
+
+	annotation PBI_ResultType = Table

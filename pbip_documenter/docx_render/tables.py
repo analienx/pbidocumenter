@@ -10,8 +10,9 @@ from docx.opc.constants import RELATIONSHIP_TYPE
 from docx.oxml import OxmlElement, parse_xml
 from docx.oxml.ns import nsdecls, qn
 from docx.shared import Pt
+from docx.text.paragraph import Paragraph
 
-from pbip_documenter.config import _COMPACT_ROWS_PER_PAGE, BEAUTIFY, CW, FONT, FONT_CODE, C
+from pbip_documenter.config import BEAUTIFY, CW, FONT, FONT_CODE, C
 from pbip_documenter.docx_render.styles import (
     _margins,
     _set_borders,
@@ -19,7 +20,7 @@ from pbip_documenter.docx_render.styles import (
     _set_w,
     _shading,
 )
-from pbip_documenter.docx_render.typography import _run, h4, page_break
+from pbip_documenter.docx_render.typography import _run, h4
 
 # Mutable counters (module-level state)
 _OBS_CARD_COUNTER: list[typing.Any] = [0]
@@ -243,11 +244,6 @@ def obs_card(doc: typing.Any, title: typing.Any, detail: typing.Any, accent: typ
     return t
 
 
-def _section_break_after_table(doc: typing.Any, rows: typing.Any, force: typing.Any = False) -> typing.Any:
-    if force or (rows is not None and rows > _COMPACT_ROWS_PER_PAGE):
-        page_break(doc)
-
-
 def data_table(
     doc: typing.Any,
     headers: typing.Any,
@@ -290,29 +286,48 @@ def data_table(
         p.paragraph_format.line_spacing = 1.0
         p.paragraph_format.keep_with_next = True  # never a heading row alone at the foot of a page
         _run(p, hdr, size=fsz, bold=True, color=C.PACIFIC)
-    for ri, row in enumerate(rows):
-        for ci, val in enumerate(row):
-            c = t.rows[ri + 1].cells[ci]
+    # Asking the table for each cell anew is slow.
+    for ri, (table_row, row) in enumerate(zip(list(t.rows)[1:], rows, strict=True)):
+        lines = max((sum(1 + len(line) * 90 // width for line in str(val or "").split("\n"))
+                     for val, width in zip(row, ws, strict=False)), default=0)
+        if lines < 40:  # a row stays on one page, unless it could be longer than a page: Word may cut that off
+            table_row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
+        for ci, (c, val) in enumerate(zip(table_row.cells, row, strict=False)):
             _set_w(c, ws[ci])
             _margins(c, rtb, rtb, plr, plr)
             p = c.paragraphs[0]
             p.paragraph_format.space_before = p.paragraph_format.space_after = Pt(0)
             p.paragraph_format.line_spacing = 1.0
-            _run(p, str(val or ""), size=fsz, color=C.CHARCOAL)
+            if ri < len(rows) - 1 and ri in (0, len(rows) - 2):  # neither end of a table is alone on a page
+                p.paragraph_format.keep_with_next = True
+            if val:
+                _run(p, str(val), size=fsz, color=C.CHARCOAL)
+            else:  # an empty cell has the height of its paragraph mark, which is larger than the text
+                p._p.get_or_add_pPr().append(
+                    parse_xml(f'<w:rPr {nsdecls("w")}><w:sz w:val="{int(fsz * 2)}"/></w:rPr>'))
     return t
 
 
 def code_block(doc: typing.Any, code: typing.Any, label: typing.Any = None) -> typing.Any:
     if label:
         h4(doc, label)
-    for line in code.strip().split("\n"):
-        p = doc.add_paragraph()
+    p = None
+    lines = code.strip().split("\n")
+    for i, line in enumerate(lines):
+        if p is None:
+            p = doc.add_paragraph()
+        else:  # add_paragraph() searches the whole document for its end, which is slow for thousands of lines
+            following: typing.Any = OxmlElement("w:p")
+            p._p.addnext(following)
+            p = Paragraph(following, p._parent)
         pPr = p._p.get_or_add_pPr()
-        pPr.append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="{C.LGRAY}" w:val="clear"/>'))
         pPr.append(
             parse_xml(
                 f'<w:pBdr {nsdecls("w")}><w:left w:val="single" w:sz="16" w:space="4" w:color="{C.BORDER}"/></w:pBdr>'
             )
         )
+        pPr.append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="{C.LGRAY}" w:val="clear"/>'))
         _run(p, line, font=FONT_CODE, size=8, color=C.CHARCOAL)
+        if i < min(3, len(lines) - 1):  # the heading and the first lines stay together
+            p.paragraph_format.keep_with_next = True
         p.paragraph_format.space_after = p.paragraph_format.space_before = Pt(0)

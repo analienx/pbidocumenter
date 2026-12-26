@@ -1,0 +1,12 @@
+cultureInfo de-DE
+
+	translations
+		model Model
+
+			table Orders
+				caption: Bestellungen
+
+				measure Revenue
+					caption: Umsatz
+					description: Bezahlt ohne Steuer
+					displayFolder: Geld

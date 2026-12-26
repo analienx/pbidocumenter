@@ -125,7 +125,7 @@ Example inventory from the public fictional Contoso fixture (the digest is a pla
         "valid": true,
         "strict": false,
         "parser": {"mode": "python_fallback", "confidence": "high", "full_tmdl_grammar_verified": false},
-        "inventory": {"tables": 12, "measures": 55, "relationships": 19, "roles": 0, "report_pages": 5, "report_visuals": 54, "completeness": "11/12"},
+        "inventory": {"tables": 13, "measures": 55, "relationships": 19, "roles": 1, "report_pages": 5, "report_visuals": 54, "completeness": "11/12"},
         "source_sha256": "<source-fingerprint>"
       }],
       "outputs": [],
@@ -144,7 +144,7 @@ The optional --details includes table and page names, but never exports raw DAX 
 | 4 | Doctor found a required dependency or template unavailable |
 | 5 | Unexpected processing/output-verification failure |
 
-**Strict is not a Microsoft TMDL compiler.** The current lightweight Python parser reports its own mode and uncertainty. It detects missing, empty or obviously unparsed source artifacts, but cannot prove support for every TMDL grammar feature. Agents should not infer business requirements or tenant-level access from PBIP metadata.
+**Strict is not a Microsoft TMDL compiler.** The Python reader follows Microsoft's published grammar and is compared with Microsoft's own library on public projects, but it does not check whether Power BI would accept the model. Items of a type it does not know are reported as a warning with their type and number, so strict mode stops on them; without `--strict` the document is written and lists them under Technical observations. Agents should not infer business requirements or tenant-level access from PBIP metadata.
 
 ## Recommended workflow
 

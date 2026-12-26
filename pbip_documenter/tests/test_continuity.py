@@ -787,10 +787,41 @@ def test_a_plain_run_after_an_upgrade_refreshes_the_document_once(
     assert only(gen(capsys, project, out)[1])["status"] == "current"
 
 
-def test_a_real_document_of_the_previous_release_is_refreshed_by_a_plain_run(
+def test_saved_dax_queries_do_not_count_as_a_change_after_an_upgrade(
+    tmp_path: Path, project: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Releases before 6.3 left these files out of the fingerprint that they stored."""
+    out = tmp_path / "out"
+    with monkeypatch.context() as older:
+        _older_release(older)
+        gen(capsys, project, out)
+    (next(project.glob("*.SemanticModel")) / "DAXQueries").mkdir()
+    query = next(project.glob("*.SemanticModel")) / "DAXQueries" / "Query 1.dax"
+    query.write_text("EVALUATE Sales", encoding="utf-8")
+    assert [d["code"] for d in gen(capsys, project, out)[1]["diagnostics"]] == ["LAYOUT_REFRESHED"]
+    query.write_text("EVALUATE Orders", encoding="utf-8")
+    assert only(gen(capsys, project, out)[1])["status"] == "continue"
+
+
+def test_a_report_that_gets_an_id_keeps_its_document(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    """The published 6.1.2 sample, filled in by an owner: landscape pages, old tables and all."""
+    project, out = _report_project(tmp_path, "sales", "1b2c3d4e-0000-4000-8000-000000000001"), tmp_path / "out"
+    platform = project / "Sales.Report" / ".platform"
+    known = platform.read_bytes()
+    platform.unlink()
+    first = Path(gen(capsys, project, out)[1]["outputs"][0])
+    edit(first, first, {OWNER: ["Jane Owner"]})
+    platform.write_bytes(known)
+    code, second = gen(capsys, project, out)
+    assert code == 0 and field(Path(second["outputs"][0]), OWNER) == "Jane Owner"
+    assert second["outputs"][0].endswith("_v1.1.docx")
+
+
+def test_a_real_document_of_an_earlier_release_is_continued_by_a_plain_run(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The published 6.1.2 sample, filled in by an owner. The project has gained a table and a role since."""
     contoso = Path(__file__).resolve().parents[2] / "examples" / "contoso-retail"
     out = tmp_path / "out"
     v10 = out / "contoso-retail" / "contoso-retail_DesignSpecification_full_v1.0.docx"
@@ -809,13 +840,13 @@ def test_a_real_document_of_the_previous_release_is_refreshed_by_a_plain_run(
     code, result = gen(capsys, contoso, out, "--mode", "full")
     v11 = Path(result["outputs"][0])
     assert code == 0 and v11.name == "contoso-retail_DesignSpecification_full_v1.1.docx"
-    assert [d["code"] for d in result["diagnostics"]] == ["LAYOUT_REFRESHED"]
     report = only(result)
-    assert report["review_items"] == [] and report["contributions"]["not_carried"] == 0
+    assert [item["field"] for item in report["review_items"]] == ["scope"]
+    assert report["contributions"]["not_carried"] == 0
     assert {place: field(v11, place) for place in values} == {place: lines[0] for place, lines in values.items()}
     text = [p.text for p in Document(str(v11)).paragraphs]
     assert text.count("Glossary") == 1 and text.count("GM means gross margin.") == 1
-    assert not any("REVIEW:" in t or "local-only mode" in t for t in text)
+    assert sum("REVIEW:" in t for t in text) == 1 and not any("local-only mode" in t for t in text)
     assert v10.read_bytes() == before
     assert only(gen(capsys, contoso, out, "--mode", "full")[1])["status"] == "current"
 

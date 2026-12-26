@@ -36,7 +36,6 @@ WIREFRAME_V2 = True  # Use v2 wireframe rendering engine
 # ═══════════════════════════════════════════════════════════════════════════
 # Layout Thresholds
 # ═══════════════════════════════════════════════════════════════════════════
-_COMPACT_ROWS_PER_PAGE = 35  # Max rows before forcing page break
 _LINEAGE_MAX_ROWS = 10  # Boxes in one column of a lineage figure
 _LINEAGE_MAX_PARTS = 3  # More figures than this of one kind become one table
 _LINEAGE_MAX_LISTED = 30  # Names listed in one sentence below it

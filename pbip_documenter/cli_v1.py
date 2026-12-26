@@ -308,6 +308,7 @@ def _plan_all(
                 explicit_output=explicit, previous=args.previous.expanduser().resolve() if args.previous else None,
                 fresh=args.fresh, force=args.force, document_version=args.document_version,
                 no_overwrite=args.no_overwrite, others=[p.name for p in projects],
+                older_sha256=source_fingerprint(project, before_6_3=True),
             )
             blocked = None if plan.status == "current" else check_replaceable(plan.output, no_overwrite=args.no_overwrite)
             if blocked:

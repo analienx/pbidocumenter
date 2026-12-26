@@ -90,7 +90,6 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install --upgrade pip build
       - run: python -m build
-      - run: python scripts/ci_readme_showcase.py
       - run: python -m pip install --force-reinstall dist/*.whl
       - run: pbip-documenter --version
       - run: python scripts/ci_docx_generation_smoke.py --output-dir generated-documents
@@ -100,6 +99,17 @@ jobs:
           path: generated-documents/*.docx
           if-no-files-found: error
           retention-days: 7
+
+  # On its own, so that a changed sample project still gets as far as building its new samples.
+  published-samples:
+    name: Published samples match their project
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python scripts/ci_readme_showcase.py
 
   relationship-figures:
     name: Relationship figures / four model sizes and Contoso

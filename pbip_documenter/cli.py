@@ -368,7 +368,7 @@ def main(argv: Sequence[str] | None = None) -> typing.Any:
                 search_dir=explicit.parent if explicit else Path.cwd() / "Exported Documents" / proj.name,
                 explicit_output=explicit, previous=previous, fresh=args.fresh, force=args.force,
                 document_version=args.document_version, no_overwrite=args.no_overwrite,
-                others=[p.name for p in valid_projects],
+                others=[p.name for p in valid_projects], older_sha256=source_fingerprint(proj, before_6_3=True),
             )
             if plan.status != "current":
                 blocked = check_replaceable(plan.output, no_overwrite=args.no_overwrite)

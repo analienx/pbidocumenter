@@ -10,8 +10,8 @@
 flowchart TB
     subgraph Source["Input — read only"]
         A["Power BI Project (PBIP)"]
-        B["Report definition (PBIR)"]
-        C["Semantic model (TMDL)"]
+        B["Report definition<br/>(PBIR or report.json)"]
+        C["Semantic model<br/>(TMDL or model.bim)"]
         A --- B
         A --- C
     end
@@ -39,6 +39,8 @@ The diagram reflects concrete code paths in the current repository; it does not 
 | Entrypoint | [`bootstrap.py`](../pbip_documenter/bootstrap.py) | Keeps installed console startup thin |
 | CLI / output selection | [`cli.py`](../pbip_documenter/cli.py) | Selects projects, default/full mode, template and destination |
 | Source extraction | [`copiloter.py`](../copiloter.py) | Builds a normalized PBIP report/semantic-model summary |
+| Model reader | [`tmdl.py`](../pbip_documenter/analysis/tmdl.py) | Reads TMDL by its published grammar into the shape of `model.bim`, so both formats take the same way from there |
+| Report reader | [`pbir.py`](../pbip_documenter/analysis/pbir.py) | Brings the older `report.json` into the PBIR shape; finds field references anywhere and puts filters into words |
 | Analysis | [`analysis/`](../pbip_documenter/analysis/) | Sources, DAX patterns, observations, diagrams and lineage helpers |
 | Document assembly | [`document_service.py`](../pbip_documenter/services/document_service.py) | Coordinates narrative structure and source-derived sections |
 | Word presentation | [`docx_render/`](../pbip_documenter/docx_render/) | Native Word styles, tables, navigation, pagination hints and wireframes |
@@ -58,7 +60,7 @@ The diagram reflects concrete code paths in the current repository; it does not 
 
 **Editable means the diagram consists of Word drawing objects.** Users can modify their shapes/text/position in a compatible Word editor (some edits may require selecting or ungrouping objects). **Dynamic means regenerated when the generator is run again.** It does *not* mean live data interaction, automatic syncing from the PBIP after document creation, or a live Power BI dashboard.
 
-The public [full Contoso DOCX](samples/Contoso-Retail-full.docx) currently contains **9 grouped diagrams, 109 native Word shape elements and 19 connector endpoint pairs**; its only embedded picture is the header logo. [Installed-wheel generation CI](../scripts/ci_docx_generation_smoke.py) checks diagram structures so this feature cannot quietly regress to flattened images.
+The public [full Contoso DOCX](samples/Contoso-Retail-full.docx) currently contains **10 grouped diagrams, 117 native Word shape elements and 23 connector endpoint pairs**; its only embedded picture is the header logo. [Installed-wheel generation CI](../scripts/ci_docx_generation_smoke.py) checks diagram structures so this feature cannot quietly regress to flattened images.
 
 The README's JPG/PNG illustrations are *previews made by PDF-rendering the Word document*. The **DOCX itself retains native shapes**. The wireframe conveys visual types and bindings, not live dataset values or pixel-identical report renders.
 
@@ -69,7 +71,7 @@ flowchart LR
     A["GitHub CI source checkout"] --> B["Build and install wheel"]
     B --> C["Generate concise + full DOCX"]
     C --> D["Verify OOXML, headings,<br/>tables and links"]
-    C --> E["Compare 12 tables / 55 measures /<br/>19 relationships / 5 pages / 54 visuals"]
+    C --> E["Compare 13 tables / 55 measures /<br/>19 relationships / 5 pages / 54 visuals"]
     C --> F["Render via LibreOffice"]
     F --> G["Inspect page bounds + blank pages"]
     G --> H["PDF, JPG pages and JSON evidence"]
@@ -77,12 +79,23 @@ flowchart LR
 
 For the public fictional Contoso project, the [source-fidelity script](../scripts/ci_docx_render_acceptance.py) compares **exact inventory members** (not only counts) for tables, measures and relationships, plus report pages and visual totals. It also checks basic PDF rendering geometry. The [generation script](../scripts/ci_docx_generation_smoke.py) runs the **installed wheel**, not just a source-tree import.
 
+### Checked on public projects
+
+[`ci_public_projects.py`](../scripts/ci_public_projects.py) runs when the readers change. It reads the 86 openly licensed repositories in [`public_projects.txt`](../scripts/public_projects.txt), each at a fixed commit: 223 reports and 226 models.
+
+- **Models** are also read by [Microsoft's own library](https://www.nuget.org/packages/Microsoft.AnalysisServices), and every table, column, measure, formula, relationship, role, partition and description must be the same. Microsoft's library rejects 6 of the 226 models; those must not stop the run.
+- **Reports** have no such library. Their pages, visuals, positions, titles, filters and field references are compared with the raw files.
+- **Documents** are generated in both modes for every project, and searched for the names, descriptions, filters and formulas that were read. The date tables that Power BI makes by itself ("Auto date/time") are only counted in the documents, so their columns and formulas are not searched for. One public report has lost a page file: there, the tool has to refuse.
+- **Rare features**, such as KPIs or hidden columns, occur in very few public projects. An [invented project](../pbip_documenter/tests/data/everything/) has one of each, and must itself pass Microsoft's library and Microsoft's report schemas. So must the Contoso sample.
+
+The files of these projects are only read during the check. Logs hold repository names, counts and types of difference, none of the content.
+
 ### What CI does not establish
 
 - A successful DOCX render is **not** a Microsoft Word layout certification. Word pagination can differ from LibreOffice.
 - Source parsing does not establish **business purpose, excluded capabilities, owner identity, tenant-level permissions or SLA** unless explicit trusted information is supplied.
 - Layout wireframes are **not screenshots of Power BI Desktop**.
-- The sample passing does not prove that all possible PBIP/PBIR versions or custom visuals are supported.
+- These projects passing does not prove that every PBIP/PBIR version or custom visual is supported. What is not known is listed in the document by its type.
 
 This keeps documentation claims proportionate to available evidence.
 
@@ -95,6 +108,6 @@ This keeps documentation claims proportionate to available evidence.
 
 ## Generated-output documentation
 
-The [gallery](EXAMPLES.md) is sourced from actual DOCX PDF rendering in [a CI run](https://github.com/analienx/pbidocumenter/actions/runs/51326383932). Each screenshot is mapped to its source Word file and original PDF page in [the provenance manifest](images/showcase-provenance.json). This prevents attractive but disconnected mock screenshots from becoming misleading documentation.
+The [gallery](EXAMPLES.md) is sourced from actual DOCX PDF rendering in [a CI run](https://github.com/analienx/pbidocumenter/actions/runs/51981642231). Each screenshot is mapped to its source Word file and original PDF page in [the provenance manifest](images/showcase-provenance.json). This prevents attractive but disconnected mock screenshots from becoming misleading documentation.
 
 **Full product code review:** [2026-10-30 independent review and release-readiness gaps](FULL_PRODUCT_CODE_REVIEW_2026-10-30.md).

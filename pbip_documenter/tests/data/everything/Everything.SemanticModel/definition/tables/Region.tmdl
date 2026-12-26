@@ -1,0 +1,40 @@
+table Region
+	lineageTag: 40000000-0000-4000-8000-000000000001
+
+	column 'Region key'
+		dataType: string
+		isHidden
+		lineageTag: 40000000-0000-4000-8000-000000000002
+		summarizeBy: none
+		sourceColumn: [Region key]
+
+	column Region
+		dataType: string
+		dataCategory: StateOrProvince
+		lineageTag: 40000000-0000-4000-8000-000000000003
+		summarizeBy: none
+		sourceColumn: [Region]
+		sortByColumn: 'Region key'
+
+	column Country
+		dataType: string
+		dataCategory: Country
+		lineageTag: 40000000-0000-4000-8000-000000000004
+		summarizeBy: none
+		sourceColumn: [Country]
+
+	/// From the country down to the region.
+	hierarchy Place
+		lineageTag: 40000000-0000-4000-8000-000000000005
+
+		level Country
+			lineageTag: 40000000-0000-4000-8000-000000000006
+			column: Country
+
+		level Region
+			lineageTag: 40000000-0000-4000-8000-000000000007
+			column: Region
+
+	partition Region = calculated
+		mode: import
+		source = DATATABLE ( "Region key", STRING, "Region", STRING, "Country", STRING, { { "N", "North", "Home" } } )

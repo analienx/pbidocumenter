@@ -36,7 +36,7 @@ def test_inspect_safe_inventory_and_stable_fingerprint(capsys: pytest.CaptureFix
     code, result = call_json(capsys, ["inspect", str(FIXTURE), "--details", "--json"])
     assert code == 0
     project = result["projects"][0]
-    assert project["inventory"]["tables"] == 12
+    assert project["inventory"]["tables"] == 13
     assert project["inventory"]["measures"] == 55
     assert project["inventory"]["relationships"] == 19
     assert project["inventory"]["report_visuals"] == 54

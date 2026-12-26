@@ -80,7 +80,7 @@ FIELDS: tuple[Field, ...] = (
     Field("access", (Place("block", "2.3 Access and security summary"),), groups=("roles",),
           defaults=(r"\[SUGGESTED\] Development and testing in a dedicated Power BI workspace\. "
                     r"Published via Power BI App with audience-based access\.\n\[SUGGESTED\] "
-                    r"(RLS roles present — see Section 3\.5\.|"
+                    r"((?:RLS|Security) roles present — see Section 3\.5\.|"
                     r"No RLS roles defined — all app users see the same dataset\.)",)),
     Field("references", (Place("block", "2.4 References"),),
           defaults=(TBC + r" Backlog / demand record\n" + TBC + r" Support runbook / access document",)),

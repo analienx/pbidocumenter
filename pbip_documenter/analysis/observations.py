@@ -4,6 +4,7 @@ import re
 import typing
 from collections import Counter as _Ctr
 
+from pbip_documenter.analysis.dax import used_items
 from pbip_documenter.analysis.registries import _DECO_VTS, _VD
 from pbip_documenter.config import C
 
@@ -62,7 +63,7 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
                 "Warnings",
             )
         if (
-            (r.get("cardinality") or "").lower().startswith("many")
+            r.get("cardinality") == "many-to-many"
             and r.get("from_table") in dim_names
             and r.get("to_table") in dim_names
         ):
@@ -374,8 +375,9 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
             if not c.get("is_hidden"):
                 visible_column_index[key] = c
 
-    used_measure_refs = set()
-    used_column_refs = set()
+    used = used_items(sm, rpt)
+    used_measure_refs = {key for key in measure_index if (key[0].lower(), key[1].lower()) in used}
+    used_column_refs = {key for key in all_column_index if (key[0].lower(), key[1].lower()) in used}
     page_binding_mix: dict[typing.Any, typing.Any] = {}
     visual_type_counter: _Ctr[str] = _Ctr()
     custom_visuals: list[typing.Any] = []
@@ -449,10 +451,8 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
                     continue
                 ref = (entity, prop)
                 if ref in measure_index:
-                    used_measure_refs.add(ref)
                     measure_refs_on_page.add(ref)
                 elif ref in all_column_index:
-                    used_column_refs.add(ref)
                     column_refs_on_page.add(ref)
         page_binding_mix[pg_name] = {
             "measure_refs": len(measure_refs_on_page),
@@ -460,49 +460,45 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
             "custom_visuals": len(custom_on_page),
         }
 
-    unused_measures = [f"{tbl}[{name}]" for (tbl, name) in measure_index if (tbl, name) not in used_measure_refs]
-    if len(measure_index) >= 8 and len(unused_measures) >= max(4, int(len(measure_index) * 0.3)):
+    # Without a report nothing can be said about use. Another report may use what this one does not.
+    unused_measures = [f"{table}[{name}]" for table, name in measure_index if (table, name) not in used_measure_refs]
+    if pages and len(measure_index) >= 8 and len(unused_measures) >= max(4, int(len(measure_index) * 0.3)):
         _o(
-            "Unused measures exposed in the model",
-            f"{len(unused_measures)} measure(s) are not referenced by any report visual metadata (e.g. {', '.join(unused_measures[:5])}{'...' if len(unused_measures) > 5 else ''}). Review whether they should be hidden, grouped, or removed.",
+            "Measures that nothing here uses",
+            f"{len(unused_measures)} measure(s) are not referenced in this report or model (e.g. {', '.join(unused_measures[:5])}{'...' if len(unused_measures) > 5 else ''}). Unless another report uses them, review whether they should be hidden, grouped, or removed.",
             C.MARIGOLD,
             "Warnings",
         )
 
-    unused_visible_columns: list[typing.Any] = []
-    for (tbl, col), meta in visible_column_index.items():
-        cl = (col or "").lower()
-        if (tbl, col) in used_column_refs:
-            continue
-        if re.search(r"(^|[_\s])(id|key)$|(_id$|_key$|key$)", cl):
-            continue
-        if meta.get("sort_by_column"):
-            continue
-        unused_visible_columns.append(f"{tbl}.{col}")
-    if len(unused_visible_columns) >= 10:
+    unused_columns = [f"{table}[{name}]" for table, name in visible_column_index if (table, name) not in used_column_refs]
+    if pages and len(unused_columns) >= 10:
         _o(
-            "Visible columns not used in the report",
-            f"{len(unused_visible_columns)} visible column(s) are not referenced by visual metadata (e.g. {', '.join(unused_visible_columns[:6])}{'...' if len(unused_visible_columns) > 6 else ''}). Consider hiding technical or author-noise columns.",
+            "Visible columns that nothing here uses",
+            f"{len(unused_columns)} visible column(s) are not referenced in this report or model (e.g. {', '.join(unused_columns[:6])}{'...' if len(unused_columns) > 6 else ''}). Unless another report uses them, consider hiding or removing them.",
             C.SKY,
             "Info",
         )
 
-    unused_tables: list[typing.Any] = []
-    for t in tables:
-        tname = t.get("name") or "?"
-        if t.get("is_hidden"):
-            continue
-        if any((tname, m.get("name", "?")) in used_measure_refs for m in t.get("measures", [])):
-            continue
-        if any((tname, c.get("name", "?")) in used_column_refs for c in t.get("columns", [])):
-            continue
-        if any((tname or "").lower().startswith(p) for p in ("prm_", "param_", "disc_", "sec_", "_")):
-            continue
-        unused_tables.append(tname)
-    if unused_tables:
+    unused_tables = [
+        t["name"] for t in tables
+        if t.get("name") and not t.get("is_hidden") and not t.get("is_calculation_group")
+        and not t["name"].lower().startswith(("prm_", "param_", "disc_", "sec_", "_"))
+        and not any((t["name"], item.get("name")) in used_measure_refs | used_column_refs
+                    for item in [*t.get("measures", []), *t.get("columns", [])])
+    ]
+    if pages and unused_tables:
         _o(
-            "Exposed tables not used in report metadata",
-            f"{len(unused_tables)} non-hidden table(s) are not referenced by report visuals: {', '.join(unused_tables[:5])}{'...' if len(unused_tables) > 5 else ''}. Confirm whether these belong in the authoring surface.",
+            "Visible tables that nothing here uses",
+            f"{len(unused_tables)} visible table(s) are not referenced in this report or model: {', '.join(unused_tables[:5])}{'...' if len(unused_tables) > 5 else ''}. Confirm whether another report needs them.",
+            C.SKY,
+            "Info",
+        )
+
+    undescribed = [f"{table}[{name}]" for (table, name), m in measure_index.items() if not m.get("description")]
+    if undescribed:
+        _o(
+            "Measures without a description",
+            f"{len(undescribed)} of {len(measure_index)} measure(s) have no description (e.g. {', '.join(undescribed[:4])}{'...' if len(undescribed) > 4 else ''}). A description says why a measure exists; Power BI shows it to authors, and this document prints it with the formula.",
             C.SKY,
             "Info",
         )
@@ -692,12 +688,13 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
     for r in rels:
         conn.add(r.get("from_table", ""))
         conn.add(r.get("to_table", ""))
-    disc = [(t.get("name") or "?") for t in tables if t.get("name") not in conn]
+    stand_alone = {t.get("name") for t in tables if t.get("is_calculation_group") or t.get("is_field_parameter")}
+    disc = [(t.get("name") or "?") for t in tables if t.get("name") not in conn | stand_alone]
     if disc:
         _o("Disconnected tables", f"{', '.join(disc)} — measure containers or parameters.", C.SKY, "Info")
 
     for t in tables:
-        for c in t.get("columns", []):
+        for c in t.get("columns", []) if t.get("name") not in stand_alone else []:
             if c.get("sort_by_column"):
                 _o(
                     "Sort column configuration",
@@ -718,7 +715,7 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
     orphan = [
         t.get("name") or "?"
         for t in tables
-        if t.get("name", "") not in conn_tbls
+        if t.get("name", "") not in conn_tbls | stand_alone
         and not t.get("measures")
         and not any((t.get("name", "") or "").lower().startswith(p) for p in ("prm_", "param_", "disc_", "sec_", "_"))
     ]

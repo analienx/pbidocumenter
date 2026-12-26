@@ -1,0 +1,15 @@
+relationship OrdersCustomer
+	fromColumn: Orders.'Customer key'
+	toColumn: 'Customer''s home'.'Customer key'
+
+relationship OrdersRegion
+	isActive: false
+	crossFilteringBehavior: bothDirections
+	toCardinality: many
+	fromColumn: Orders.Region
+	toColumn: Region.Region
+
+relationship CustomerRegion
+	relyOnReferentialIntegrity
+	fromColumn: 'Customer''s home'.Region
+	toColumn: Region.'Region key'

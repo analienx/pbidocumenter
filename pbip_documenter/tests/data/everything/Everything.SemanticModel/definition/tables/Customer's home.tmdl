@@ -1,0 +1,26 @@
+table 'Customer''s home'
+	isHidden
+	lineageTag: 30000000-0000-4000-8000-000000000001
+
+	column 'Customer key'
+		dataType: int64
+		isKey
+		lineageTag: 30000000-0000-4000-8000-000000000002
+		summarizeBy: none
+		sourceColumn: Customer key
+
+	column Region
+		dataType: string
+		lineageTag: 30000000-0000-4000-8000-000000000003
+		summarizeBy: none
+		sourceColumn: Region
+
+	column Street
+		dataType: string
+		lineageTag: 30000000-0000-4000-8000-000000000004
+		summarizeBy: none
+		sourceColumn: Street
+
+	partition 'Customer''s home' = m
+		mode: directQuery
+		source = Sql.Database(Server, "shop"){[Schema="dbo",Item="Customer"]}[Data]

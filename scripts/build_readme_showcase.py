@@ -18,7 +18,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1]
 EXPECTED = {
-    "tables_verified": 12,
+    "tables_verified": 13,
     "measures_verified": 55,
     "relationships_verified": 19,
     "pages_verified": 5,
@@ -56,8 +56,8 @@ def render_pdf_page(pdf: Path, page: int) -> Image.Image:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--evidence-dir", type=Path, required=True)
-    parser.add_argument("--run-id", default="51326383932")
-    parser.add_argument("--source-commit", default="c9eab76fa27d7fbe879494881b3e655dc6e49f74")
+    parser.add_argument("--run-id", default="51981642231")
+    parser.add_argument("--source-commit", default="7f095d8cec7bc2774584c5a802f9e842d5d394a0")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "docs/images")
     args = parser.parse_args()
     evidence = args.evidence_dir.resolve()

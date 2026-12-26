@@ -794,12 +794,15 @@ def insert_page_layout(
 
     # ── 7. Page info bar ──────────────────────────────────────────────────
     pg_tp = page.get("type", "Standard")
-    n_deco = len(page.get("visuals", [])) - len(items)
+    n_hidden = sum(bool(v.get("is_hidden")) for v in page.get("visuals", []))
+    n_deco = len(page.get("visuals", [])) - n_hidden - len(items)
     parts: list[typing.Any] = [f"{pw_pg}x{ph_pg}px"]
     if pg_tp and pg_tp.lower() != "standard":
         parts.append(pg_tp)
     if n_deco > 0:
         parts.append(f"{n_deco} decorative omitted")
+    if n_hidden > 0:
+        parts.append(f"{n_hidden} hidden omitted")
 
     INFO_H = E(0.14)
     total_h = y_cursor + INFO_H + PAD

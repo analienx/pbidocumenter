@@ -1,0 +1,19 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/fabric/item/report/definition/reportExtension/1.0.0/schema.json",
+  "name": "extension",
+  "entities": [
+    {
+      "name": "Orders",
+      "measures": [
+        {
+          "name": "Average order",
+          "dataType": "Double",
+          "expression": "AVERAGE ( Orders[Amount] )",
+          "formatString": "#,0.00",
+          "hidden": false,
+          "description": "Lives in the report, not in the model."
+        }
+      ]
+    }
+  ]
+}
