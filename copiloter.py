@@ -265,7 +265,7 @@ COMMON_FIRST_NAMES = frozenset(
 def looks_like_personal_name(name: str) -> typing.Any:
     """Heuristic to detect if a role name looks like a personal name rather than a functional role.
 
-    Returns True if the name appears to be a person's name (e.g., 'Jane Doe', 'J. Smith')
+    Returns True if the name appears to be a person's name (e.g., 'Emily Doe', 'J. Smith')
     rather than a functional role name (e.g., 'Manager', 'Admin', 'Readers').
 
     Detection criteria:
@@ -283,7 +283,7 @@ def looks_like_personal_name(name: str) -> typing.Any:
     if len(words) == 1:
         return name_lower in COMMON_FIRST_NAMES and not name.isupper()
 
-    # "Regional Manager" and "Sales Team" are functions, so capital letters alone say nothing: "Jane Doe", "J. Smith".
+    # "Regional Manager" and "Sales Team" are functions, so capital letters alone say nothing. People: "Emily Doe", "J. Smith".
     first = words[0].rstrip(".")
     return (first.lower() in COMMON_FIRST_NAMES or len(first) == 1) and words[1][:1].isupper() and not name.isupper()
 

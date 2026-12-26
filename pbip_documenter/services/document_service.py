@@ -289,9 +289,9 @@ def _render_columns(doc: typing.Any, tables: typing.Any) -> None:
                 "Hidden" if c.get("is_hidden") else "",
                 f"Summarized by {summarized}" if summarized not in ("none", "?", "(not found)") else "",
                 f"Sorted by {c['sort_by_column']}" if c.get("sort_by_column") else "",
-                f"Format {c['format_string']}" if c.get("format_string") else "",
-                f"Category {c['data_category']}" if c.get("data_category") else "",
-                f"Folder {c['display_folder']}" if c.get("display_folder") else "",
+                f"Format: {c['format_string']}" if c.get("format_string") else "",
+                f"Category: {c['data_category']}" if c.get("data_category") else "",
+                f"Folder: {c['display_folder']}" if c.get("display_folder") else "",
                 f"Holds {c['aggregates']}" if c.get("aggregates") else "",
             ]
             rows.append([c.get("name", ""), c.get("data_type", "?"), " \u00b7 ".join(filter(None, settings)),

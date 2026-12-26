@@ -287,6 +287,7 @@ def data_table(
         p.paragraph_format.keep_with_next = True  # never a heading row alone at the foot of a page
         _run(p, hdr, size=fsz, bold=True, color=C.PACIFIC)
     for table_row, row in zip(list(t.rows)[1:], rows, strict=True):  # asking the table for each cell anew is slow
+        table_row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))  # a row stays on one page
         for ci, (c, val) in enumerate(zip(table_row.cells, row, strict=False)):
             _set_w(c, ws[ci])
             _margins(c, rtb, rtb, plr, plr)
@@ -305,18 +306,21 @@ def code_block(doc: typing.Any, code: typing.Any, label: typing.Any = None) -> t
     if label:
         h4(doc, label)
     p = None
-    for line in code.strip().split("\n"):
+    lines = code.strip().split("\n")
+    for i, line in enumerate(lines):
         if p is None:
             p = doc.add_paragraph()
         else:  # add_paragraph() searches the whole document for its end, which is slow for thousands of lines
             p._p.addnext(following := OxmlElement("w:p"))
             p = Paragraph(following, p._parent)
         pPr = p._p.get_or_add_pPr()
-        pPr.append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="{C.LGRAY}" w:val="clear"/>'))
         pPr.append(
             parse_xml(
                 f'<w:pBdr {nsdecls("w")}><w:left w:val="single" w:sz="16" w:space="4" w:color="{C.BORDER}"/></w:pBdr>'
             )
         )
+        pPr.append(parse_xml(f'<w:shd {nsdecls("w")} w:fill="{C.LGRAY}" w:val="clear"/>'))
         _run(p, line, font=FONT_CODE, size=8, color=C.CHARCOAL)
+        if i < min(3, len(lines) - 1):  # the heading and the first lines stay together
+            p.paragraph_format.keep_with_next = True
         p.paragraph_format.space_after = p.paragraph_format.space_before = Pt(0)

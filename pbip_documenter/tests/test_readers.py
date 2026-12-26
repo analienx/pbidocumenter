@@ -255,7 +255,7 @@ def test_hierarchies_are_drawn_when_their_levels_fit_across_the_page() -> None:
 
 
 @pytest.mark.parametrize(("name", "person"), [
-    ("Jane Doe", True), ("J. Smith", True), ("Regional Manager", False), ("Sales Team", False), ("ADMIN", False)])
+    ("Emily Doe", True), ("J. Smith", True), ("Regional Manager", False), ("Sales Team", False), ("ADMIN", False)])
 def test_only_names_of_people_are_called_so(name: str, person: bool) -> None:
     assert bool(looks_like_personal_name(name)) is person
 
