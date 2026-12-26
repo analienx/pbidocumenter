@@ -82,7 +82,21 @@ Look before you install. These files were generated from the fictional **Contoso
 
 [![Report-page wireframe from the generated Word document: slicer, cards and charts, each with the field or measure it shows](docs/images/showcase/detail-wireframe.jpg)](docs/images/showcase/report-wireframe.jpg)
 
-The images above are previews. In the Word file these are **native shapes and connectors, not pictures**: you can move a box, change its text or restyle it. The Contoso document holds 10 grouped diagrams, 117 native shape elements, 23 connector endpoint pairs and no diagram stored as a picture. [How the diagrams are built](docs/ARCHITECTURE.md#native-word-diagrams--not-static-images).
+### Every measure, with its description above the formula
+
+[![Measures from the generated Word document, each with its table, name, format, description and DAX formula](docs/images/showcase/detail-measures.jpg)](docs/images/showcase/dax-measures.jpg)
+
+The description comes from your Power BI model. Measures without one are listed, so you can see what is missing. The short document shows the descriptions in its measure list.
+
+### Hierarchies, calculated columns and calculation groups
+
+[![Hierarchy drawn level by level in the generated Word document, followed by a calculated column and a calculation group with their descriptions and DAX](docs/images/showcase/detail-hierarchy.jpg)](docs/images/showcase/hierarchies.jpg)
+
+### What each security role sees, and what is hidden from it
+
+[![Data security in the generated Word document: a role, the rows it is limited to, the column hidden from it, and the filter formula](docs/images/showcase/detail-security.jpg)](docs/images/showcase/technical-observations.jpg)
+
+The images above are previews. In the Word file the diagrams are **native shapes and connectors, not pictures**: you can move a box, change its text or restyle it. The Contoso document holds 10 grouped diagrams, 117 native shape elements, 23 connector endpoint pairs and no diagram stored as a picture. [How the diagrams are built](docs/ARCHITECTURE.md#native-word-diagrams--not-static-images).
 
 <sub>CI compares this document with its source: 13 tables · 55 measures · 19 relationships · 5 pages · 54 visuals. [Evidence](docs/EXAMPLES.md#verified-against-the-original-pbip) · [Checksums](docs/samples/README.md)</sub>
 
