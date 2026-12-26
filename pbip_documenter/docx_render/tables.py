@@ -311,7 +311,8 @@ def code_block(doc: typing.Any, code: typing.Any, label: typing.Any = None) -> t
         if p is None:
             p = doc.add_paragraph()
         else:  # add_paragraph() searches the whole document for its end, which is slow for thousands of lines
-            p._p.addnext(following := OxmlElement("w:p"))
+            following: typing.Any = OxmlElement("w:p")
+            p._p.addnext(following)
             p = Paragraph(following, p._parent)
         pPr = p._p.get_or_add_pPr()
         pPr.append(

@@ -602,7 +602,7 @@ def check_invented(program: Path) -> list[str]:
 
 
 def expected_text(summary: dict[str, Any], mode: str) -> Facts:
-    """What a document of this project has to say, by kind."""
+    """What a document of this project has to say, by kind. Power BI's own date tables are only counted in it."""
     facts, model, report = Facts(), summary.get("semantic_model") or {}, summary.get("report") or {}
 
     def say(kind: str, *texts: Any) -> None:
@@ -619,6 +619,8 @@ def expected_text(summary: dict[str, Any], mode: str) -> Facts:
         *(i["name"] for t in tables for i in t["calculation_items"]), *(page["display_name"] for page in pages),
         *(c["name"] for t in detailed for c in t["columns"] if mode == "full" or c.get("expression")),
         *(c["name"] for v in visuals for c in v.get("calculations") or []),
+        *(name for t in detailed for h in t.get("hierarchies") or [] if mode == "full"
+          for name in (h["name"], *(part for level in h["levels"] for part in (level["name"], level.get("column"))))),
         *(b["display_name"] for b in report.get("bookmarks") or []))
     say("descriptions", *(i.get("description") for i in [*tables, *measures, *(model.get("roles") or [])]),
         *(i.get("description") for t in tables for i in t["calculation_items"]),

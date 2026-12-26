@@ -248,10 +248,12 @@ def test_hierarchies_are_drawn_when_their_levels_fit_across_the_page() -> None:
 
     doc = Document()
     long = ("Region", hierarchy(6))
-    assert insert_hierarchies(doc, [("Region", hierarchy(2)), long, *[("Date", hierarchy(5))] * 10]) == [long]
+    wordy = ("Region", {"name": "Places", "levels": [{"name": "Every_region of the known world " * 2}]})
+    pairs = [("Region", hierarchy(2)), long, wordy, *[("Date", hierarchy(5))] * 9]
+    assert insert_hierarchies(doc, pairs) == [long, wordy]  # what is not shown in full is also listed in a table
     tags = [str(element.tag).rpartition("}")[2] for element in doc.element.iter()]
     text = "".join(element.text or "" for element in doc.element.iter())
-    assert tags.count("wgp") == 2 and tags.count("stCxn") == tags.count("endCxn") == 2 + 10 * 5
+    assert tags.count("wgp") == 2 and tags.count("stCxn") == tags.count("endCxn") == 2 + 1 + 9 * 5
     assert "With 2" in text and "With 6" not in text
 
 

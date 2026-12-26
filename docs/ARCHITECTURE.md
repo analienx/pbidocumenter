@@ -85,7 +85,7 @@ For the public fictional Contoso project, the [source-fidelity script](../script
 
 - **Models** are also read by [Microsoft's own library](https://www.nuget.org/packages/Microsoft.AnalysisServices), and every table, column, measure, formula, relationship, role, partition and description must be the same. Microsoft's library rejects 6 of the 226 models; those must not stop the run.
 - **Reports** have no such library. Their pages, visuals, positions, titles, filters and field references are compared with the raw files.
-- **Documents** are generated in both modes for every project, and searched for the names, descriptions, filters and formulas that were read.
+- **Documents** are generated in both modes for every project, and searched for the names, descriptions, filters and formulas that were read. The date tables that Power BI makes by itself ("Auto date/time") are only counted in the documents, so their columns and formulas are not searched for.
 - **Rare features**, such as KPIs or hidden columns, occur in very few public projects. An [invented project](../pbip_documenter/tests/data/everything/) has one of each, and must itself pass Microsoft's library and Microsoft's report schemas. So must the Contoso sample.
 
 The files of these projects are only read during the check. Logs hold repository names, counts and types of difference, none of the content.

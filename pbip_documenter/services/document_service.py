@@ -322,7 +322,9 @@ def _render_hierarchies(doc: typing.Any, tables: typing.Any) -> None:
         return
     h3(doc, "Hierarchies").paragraph_format.keep_with_next = True
     listed = insert_hierarchies(doc, found)
-    rows = [[table, h["name"], " \u203a ".join(level.get("name") or "?" for level in h.get("levels") or []),
+    rows = [[table, h["name"] + (" (hidden)" if h.get("is_hidden") else ""),
+             " \u203a ".join(level["name"] if level.get("column") in (None, level["name"])
+                             else f"{level['name']} ({level['column']})" for level in h.get("levels") or []),
              h.get("description")] for table, h in found if h.get("description") or (table, h) in listed]
     if rows:
         _table_with_extras(doc, ["Table", "Hierarchy", "Levels"], [1800, 1800, 3000], rows, {"Description": 3434})
@@ -545,7 +547,7 @@ def _render_filter_table(doc: typing.Any, rows: list[list[typing.Any]]) -> None:
     _table_with_extras(doc, ["Filter On", "Condition"], [3400, 4834], rows, {"Notes": 1800})
 
 
-_ONE_VALUE = {"card", "cardVisual", "multiRowCard", "kpi", "gauge"}  # Power BI stores a sort order that does nothing
+_ONE_VALUE = {"card", "gauge"}  # they show a single value, but Power BI stores a sort order all the same
 
 
 def _visual_details(visual: typing.Any, with_group: bool = True) -> str:
@@ -574,7 +576,7 @@ def _fields(visual: typing.Any, mode: typing.Any) -> str:
     text = ("\n" if mode == "full" else "; ").join(
         (f"{_words(role)}: " if role and not alone else "") + ", ".join(names) for role, names in roles.items())
     if mode != "full" and len(text) > 200:
-        text = text[:200].rpartition(",")[0] + ", ..."
+        text = (text[:200].rpartition(",")[0] or text[:200]) + ", ..."
     return text or "\u2014"
 
 
@@ -1372,7 +1374,9 @@ def build_doc(
                 code_block(doc, e["expression"])
         _render_incremental_refresh(doc, tables)
     else:
-        callout(doc, f"Full M code for {len(exprs)} expressions and {len(tables)} partitions available in Full mode.")
+        with_code = sum(bool(p.get("m_expression") or p.get("calculated_dax") or p.get("native_query"))
+                        for t in detailed for p in t.get("partitions", []))
+        callout(doc, f"Full M code for {len(exprs)} expressions and {with_code} partitions available in Full mode.")
     page_break(doc)
 
     h2(doc, "3.3 Measures and calculations")

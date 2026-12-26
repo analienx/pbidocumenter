@@ -216,7 +216,19 @@ HIERARCHY_LEVELS, HIERARCHY_ROWS = 5, 10  # what fits across a page, and in one 
 
 
 def insert_hierarchies(doc: typing.Any, found: typing.Any) -> list[typing.Any]:
-    """Draw (table, hierarchy) pairs as rows from the first level to the last; returns those with too many levels."""
+    """Draw (table, hierarchy) pairs as rows from the first level to the last.
+
+    Returns those that the figure does not show in full: too many levels, or a name too long for its box.
+    """
+    shortened = []
+
+    def fit(value: str, width: int, lines: int = 2) -> list[str]:
+        """The value as lines of a box; remembers the hierarchy when that is not exactly what the model says."""
+        shown = _wrap(value, width)[:lines]
+        if " ".join(shown) != value and pair not in shortened:
+            shortened.append(pair)
+        return shown
+
     drawn = [pair for pair in found if 0 < len(pair[1].get("levels") or []) <= HIERARCHY_LEVELS]
     for start in range(0, len(drawn), HIERARCHY_ROWS):
         figure, part = next_figure(), drawn[start:start + HIERARCHY_ROWS]
@@ -224,11 +236,12 @@ def insert_hierarchies(doc: typing.Any, found: typing.Any) -> list[typing.Any]:
         most = max(3, *(len(h["levels"]) for _, h in part))
         level_w = min(1.4, (CANVAS_W - ANCHOR_W) / most - gap)
         shapes: list[typing.Any] = []
-        for row, (table, hierarchy) in enumerate(part):
+        for row, pair in enumerate(part):
+            table, hierarchy = pair
             y, number = row * (height + GAP_H), base + 1000 + row * 10
             hidden = ", hidden" if hierarchy.get("is_hidden") else ""
-            text = [*({"text": t, "sz": 17, "bold": True, "color": C.WHITE} for t in _wrap(hierarchy["name"], 22)),
-                    {"text": _wrap(table + hidden, 28)[0], "sz": 14, "color": C.WHITE}]
+            text = [*({"text": t, "sz": 17, "bold": True, "color": C.WHITE} for t in fit(hierarchy["name"], 22)),
+                    {"text": fit(table + hidden, 28, 1)[0], "sz": 14, "color": C.WHITE}]
             shapes.append(_dml_shape(0, _emu(y), _emu(ANCHOR_W), _emu(height), C.PACIFIC, text, shape_id=number,
                                      shape_name=hierarchy["name"]))
             right = ANCHOR_W
@@ -239,9 +252,13 @@ def insert_hierarchies(doc: typing.Any, found: typing.Any) -> list[typing.Any]:
                     connector_id=base + 2000 + row * 10 + i, start_shape_id=number + i - 1, end_shape_id=number + i,
                 ))
                 text = [{"text": t, "sz": 16, "bold": True, "color": C.CHARCOAL}
-                        for t in _wrap(name, int(level_w * 14))]
-                if len(text) == 1 and level.get("column") not in (None, name):
-                    text.append({"text": _wrap(level["column"], int(level_w * 17))[0], "sz": 14, "color": C.DGRAY})
+                        for t in fit(name, int(level_w * 14))]
+                if level.get("column") not in (None, name):
+                    if len(text) == 1:
+                        column = fit(level["column"], int(level_w * 17), 1)[0]
+                        text.append({"text": column, "sz": 14, "color": C.DGRAY})
+                    elif pair not in shortened:
+                        shortened.append(pair)
                 shapes.append(_dml_shape(_emu(x), _emu(y), _emu(level_w), _emu(height), TINT["dim"][0], text,
                                          border_color=TINT["dim"][1], border_w="9525", shape_id=number + i,
                                          shape_name=name))
@@ -250,7 +267,7 @@ def insert_hierarchies(doc: typing.Any, found: typing.Any) -> list[typing.Any]:
             doc, shapes, _emu(ANCHOR_W + most * (gap + level_w)), _emu(len(part) * (height + GAP_H) - GAP_H),
             caption=f"Figure {figure} \u2014 Hierarchies, from the first level to the last", keep_with_caption=True,
         )
-    return [pair for pair in found if pair not in drawn]
+    return [pair for pair in found if pair not in drawn or pair in shortened]
 
 
 def _render_matrix(doc: typing.Any, matrix: typing.Any) -> None:
