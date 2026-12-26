@@ -10,15 +10,15 @@ These are **actual PBIP Documenter outputs**, permanently included in this repos
 | [**Contoso-Retail-concise.docx**](Contoso-Retail-concise.docx) | Shorter editable Word design specification | 110 KB |
 | [**Contoso-Retail-full.pdf**](Contoso-Retail-full.pdf) | Browse the complete full output in GitHub without Word | 879 KB |
 
-The files come from the same successful [GitHub-hosted generation and rendering run](https://github.com/analienx/pbidocumenter/actions/runs/51977914462) as the [screenshots](../EXAMPLES.md). Source commit: [`e880ae2`](https://github.com/analienx/pbidocumenter/commit/e880ae2b05f5877153d5fccb1f45ec5fb88b548a).
+The files come from the same successful [GitHub-hosted generation and rendering run](https://github.com/analienx/pbidocumenter/actions/runs/51981642231) as the [screenshots](../EXAMPLES.md). Source commit: [`7f095d8`](https://github.com/analienx/pbidocumenter/commit/7f095d8cec7bc2774584c5a802f9e842d5d394a0).
 
 ## Integrity checks
 
 | File | SHA-256 |
 | :-- | :-- |
-| `Contoso-Retail-full.docx` | `1257caf1f3e7e2c4e375887303dcd5f7620fec3eb65bc178934e2bbc4470f229` |
-| `Contoso-Retail-concise.docx` | `5359c7889d80abd250d79479f51b936e8e276f6fa47dceeabb572c959acd017c` |
-| `Contoso-Retail-full.pdf` | `0896f16d30101513a08c205ac01d900c972c3b32354dba29970aa8d8ad09356c` |
+| `Contoso-Retail-full.docx` | `e9560b50e259f293f43fee2e4ad1aca15f0155ad24e2671ac3c0a7493e1cacdc` |
+| `Contoso-Retail-concise.docx` | `16b1ef19c18ec5abeddfd6d3e3321bed0d261bc9eb757c03c186ca81d5862a0f` |
+| `Contoso-Retail-full.pdf` | `c1ed43e5ef09fb84bc8e40c5a9321e34a16680d2ffb230697f5b578d97e045b0` |
 
 CI checks that all committed files match the hashes in [the evidence manifest](../images/showcase-provenance.json), including the original render PDF. They must be updated together when the generator changes.
 

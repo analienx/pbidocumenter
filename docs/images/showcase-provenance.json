@@ -1,8 +1,8 @@
 {
   "fixture": "examples/contoso-retail",
   "fixture_git_tree": "05e8a208eaaf8f61077ca74bf5f1798fa42e87e1",
-  "github_workflow_run": "51977914462",
-  "source_commit": "e880ae2b05f5877153d5fccb1f45ec5fb88b548a",
+  "github_workflow_run": "51981642231",
+  "source_commit": "7f095d8cec7bc2774584c5a802f9e842d5d394a0",
   "render_engine": "LibreOffice PDF from installed-wheel DOCX CI",
   "screenshot_truth": "Full pages: unmodified PDF renders; detail crops: original rendered page pixels; hero: decorative layout composed from real Word excerpts, not a Power BI Desktop screenshot.",
   "inventory": {
@@ -13,8 +13,8 @@
     "visuals_verified": 54
   },
   "pdf_sha256": {
-    "contoso-default.pdf": "a5ce4ee138c2c6d02eb5b1f21fcb5e5b3a16e962aaeeeec99cade08cbbb259aa",
-    "contoso-full.pdf": "0896f16d30101513a08c205ac01d900c972c3b32354dba29970aa8d8ad09356c"
+    "contoso-default.pdf": "5be7a192e6a821f65455fa9b909f33898db25529ad08016372a20cce0ed0cf8b",
+    "contoso-full.pdf": "c1ed43e5ef09fb84bc8e40c5a9321e34a16680d2ffb230697f5b578d97e045b0"
   },
   "images": {
     "showcase/contents.jpg": {
@@ -94,20 +94,20 @@
     "docs/samples/Contoso-Retail-full.docx": {
       "mode": "full",
       "format": "docx",
-      "sha256": "1257caf1f3e7e2c4e375887303dcd5f7620fec3eb65bc178934e2bbc4470f229",
-      "byte_size": 126047
+      "sha256": "e9560b50e259f293f43fee2e4ad1aca15f0155ad24e2671ac3c0a7493e1cacdc",
+      "byte_size": 126187
     },
     "docs/samples/Contoso-Retail-concise.docx": {
       "mode": "default",
       "format": "docx",
-      "sha256": "5359c7889d80abd250d79479f51b936e8e276f6fa47dceeabb572c959acd017c",
-      "byte_size": 109679
+      "sha256": "16b1ef19c18ec5abeddfd6d3e3321bed0d261bc9eb757c03c186ca81d5862a0f",
+      "byte_size": 109736
     },
     "docs/samples/Contoso-Retail-full.pdf": {
       "mode": "full",
       "format": "pdf",
-      "sha256": "0896f16d30101513a08c205ac01d900c972c3b32354dba29970aa8d8ad09356c",
-      "byte_size": 878567
+      "sha256": "c1ed43e5ef09fb84bc8e40c5a9321e34a16680d2ffb230697f5b578d97e045b0",
+      "byte_size": 878524
     }
   }
 }

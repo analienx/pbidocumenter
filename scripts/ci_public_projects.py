@@ -665,6 +665,8 @@ def check_report(folder: Path, output: Path) -> tuple[dict[str, list[int]], list
                 problems.append(f"not put into words: {report['unknown_items']}")
     except Exception as error:
         problems.append(f"reading failed: {type(error).__name__}")
+    # A page folder that has lost its page.json: the tool must refuse, not leave the page out.
+    incomplete = any(not (page / "page.json").is_file() for page in (folder / "definition" / "pages").glob("*/"))
     for mode in ("default", "full"):
         started, printed = time.perf_counter(), io.StringIO()
         try:
@@ -673,6 +675,9 @@ def check_report(folder: Path, output: Path) -> tuple[dict[str, list[int]], list
         except Exception as error:
             code = type(error).__name__
         slowest = max(slowest, time.perf_counter() - started)
+        if incomplete:
+            counts[f"{mode} documents refused for a lost page"] = [1, int(code == 3), 0]
+            continue
         counts[f"{mode} documents"] = [1, int(code == 0), 0]
         if code != 0 and readable:
             problems.append(f"{mode} document: exit code {code}")
