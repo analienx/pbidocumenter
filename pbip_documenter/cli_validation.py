@@ -141,7 +141,8 @@ def validate_project(project: PbipProject, *, strict: bool = False) -> tuple[dic
         table_dir = definition / "tables"
         tables = sorted(table_dir.glob("*.tmdl")) if table_dir.is_dir() else []
         if not definition.is_dir():
-            findings.append(diagnostic("TMDL_DEFINITION_MISSING", "warning", "No TMDL definition directory; model may use another serialization"))
+            if not (project.semantic_model_dir / "model.bim").is_file():
+                findings.append(diagnostic("TMDL_DEFINITION_MISSING", "warning", "No TMDL definition directory; model may use another serialization"))
         elif not tables:
             findings.append(diagnostic("TMDL_TABLES_MISSING", "warning", "No table TMDL files found"))
         for table in tables:

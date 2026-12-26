@@ -28,6 +28,7 @@ from typing import Any
 
 from copiloter import PbipProject, SemanticModelExtractor, build_project_summary
 from pbip_documenter import cli
+from pbip_documenter.analysis import tmdl
 
 PROJECTS = Path(__file__).with_name("public_projects.txt")
 KEEP = {".pbip", ".pbir", ".pbism", ".pbidataset", ".tmdl", ".bim", ".json", ".dax"}
@@ -166,6 +167,28 @@ def _translated(item: dict[str, Any], path: tuple[str, ...]) -> Iterator[tuple[t
     for kind in ("tables", "columns", "measures", "hierarchies", "levels"):
         for child in item.get(kind) or []:
             yield from _translated(child, (*path, kind, child["name"]))
+
+
+def unlisted_names(schema: dict[str, Any]) -> list[str]:
+    """What Microsoft's format can hold that the reader neither describes nor leaves out on purpose."""
+    found: set[str] = set()
+
+    def look(part: Any) -> None:
+        if isinstance(part, dict):
+            for name, value in (part.get("properties") or {}).items():
+                if name not in tmdl.DESCRIBED | tmdl.LEFT_OUT:
+                    found.add(name)
+                if name not in tmdl.LEFT_OUT:
+                    look(value)
+            for key, value in part.items():
+                if key != "properties":
+                    look(value)
+        elif isinstance(part, list):
+            for value in part:
+                look(value)
+
+    look(schema)
+    return sorted(found)
 
 
 def our_model(sm: dict[str, Any]) -> Facts:
@@ -363,7 +386,7 @@ def raw_report(report: Path) -> Facts:
     source, facts = (_new_format if is_new else _old_format)(report), Facts()
 
     def filters(where: str, holder: dict[str, Any], *owner: Any) -> None:
-        for n, item in enumerate(f for f in holder.get("filters") or [] if f.get("filter")):
+        for n in range(sum(bool(f.get("filter")) for f in holder.get("filters") or [])):
             facts.add("filters with a condition", where, *owner, n)
 
     filters("report", source["filters"], "report")
@@ -572,6 +595,11 @@ def check(part: str, program: Path, out: Path) -> None:
         counts.update(repositories=sum(there), unavailable=len(there) - sum(there), models=len(models),
                       reports=len(reports))
         answers = judge([d for d, _ in models], program)
+        if index == 1:
+            schema = subprocess.run(["dotnet", str(program), "--schema"], capture_output=True, text=True, check=True,
+                                    timeout=120).stdout
+            if names := unlisted_names(json.loads(schema)):
+                problems.append(f"Microsoft's format: {len(names)} names on neither list: {', '.join(names)}")
         with ProcessPoolExecutor() as pool:
             jobs = [pool.submit(check_model, d, answers[str(d)]) for d, _ in models]
             for (_, label), job in zip(models, jobs, strict=True):

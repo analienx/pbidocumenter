@@ -25,6 +25,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from pbip_documenter.analysis import tmdl
+
 
 # ---------------------------------------------------------------------------
 # Constants
@@ -100,6 +102,19 @@ def safe_read_text(path: Path) -> typing.Any:
             return f.read()
     except Exception:
         return None
+
+
+def read_identity(folder: Path) -> dict[typing.Any, typing.Any]:
+    """Name, type and ID of a report or model folder: from .platform, or from the two files that came before it."""
+    platform = safe_read_json(folder / ".platform")
+    if platform:
+        about, config = platform.get("metadata", {}), platform.get("config", {})
+    else:
+        about, config = (safe_read_json(folder / f"item.{part}.json") or {} for part in ("metadata", "config"))
+        if not about and not config:
+            return {}
+    return {"display_name": about.get("displayName", UNKNOWN), "type": about.get("type", UNKNOWN),
+            "logical_id": config.get("logicalId", UNKNOWN)}
 
 
 def file_hash(path: Path) -> typing.Any:
@@ -315,602 +330,262 @@ def estimate_parser_confidence(sm: dict) -> typing.Any:
 
 
 # ---------------------------------------------------------------------------
-# TMDL parser (best-effort)
+# Semantic model: from Microsoft's structure (see analysis/tmdl.py) to ours
 # ---------------------------------------------------------------------------
 
 
+def _text(value: Any) -> str:
+    """Text or code; model.bim writes several lines as a list. The author's indentation stays."""
+    text = "\n".join(map(str, value)) if isinstance(value, list) else str("" if value is None else value)
+    return "\n".join(line.rstrip() for line in text.replace("\r\n", "\n").split("\n")).strip("\n")
+
+
+def _dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _pick(item: dict[str, Any], **names: str) -> dict[str, Any]:
+    """The texts that are set, under our names: ``_pick(column, data_type="dataType")``."""
+    return {ours: text for ours, theirs in names.items() if (text := _text(item.get(theirs)))}
+
+
+def _code(item: dict[str, Any], part: str) -> str:
+    """The expression in a part such as ``formatStringDefinition``."""
+    return _text(_dict(item.get(part)).get("expression"))
+
+
+def _column(column: dict[str, Any]) -> dict[str, Any]:
+    result = {"name": column.get("name"), **_pick(
+        column, description="description", data_type="dataType", format_string="formatString",
+        source_column="sourceColumn", summarize_by="summarizeBy", sort_by_column="sortByColumn",
+        data_category="dataCategory", display_folder="displayFolder")}
+    if column.get("type") == "calculated":
+        result["expression"] = _text(column.get("expression"))
+    for ours, theirs in (("is_key", "isKey"), ("is_hidden", "isHidden")):
+        if column.get(theirs):
+            result[ours] = True
+    if base := _dict(column.get("alternateOf")):  # this column holds a detail table's column, already added up
+        result["aggregates"] = " ".join(filter(None, (
+            _text(base.get("summarization")), ".".join(filter(None, map(_text, (
+                base.get("baseTable"), base.get("baseColumn"))))))))
+    return result
+
+
+def _measure(measure: dict[str, Any]) -> dict[str, Any]:
+    result = {"name": measure.get("name"), "expression": _text(measure.get("expression")), **_pick(
+        measure, description="description", format_string="formatString", display_folder="displayFolder",
+        data_category="dataCategory")}
+    if measure.get("isHidden"):
+        result["is_hidden"] = True
+    for ours, theirs in (("format_expression", "formatStringDefinition"), ("detail_rows", "detailRowsDefinition")):
+        if code := _code(measure, theirs):
+            result[ours] = code
+    if measure.get("kpi") is not None:
+        result["has_kpi"] = True
+        result["kpi"] = _pick(_dict(measure["kpi"]), target="targetExpression", status="statusExpression",
+                              trend="trendExpression")
+    return result
+
+
+def _partition(partition: dict[str, Any]) -> dict[str, Any]:
+    source = _dict(partition.get("source"))
+    kind = _text(source.get("type"))
+    result = {"name": partition.get("name"), "type": kind, **_pick(partition, mode="mode"),
+              **_pick(source, native_query="query", expression_source="expressionSource")}
+    if code := _text(source.get("expression")):
+        result["calculated_dax" if kind == "calculated" else "m_expression"] = code
+    if entity := _text(source.get("entityName")):  # Direct Lake and composite models name a table instead of a query
+        result["entity"] = ".".join(filter(None, (_text(source.get("schemaName")), entity)))
+    if coverage := _code(partition, "dataCoverageDefinition"):
+        result["data_coverage"] = coverage
+    return result
+
+
+def _is_field_parameter(table: dict[str, Any]) -> bool:
+    for column in table.get("columns") or []:
+        for mark in column.get("extendedProperties") or []:
+            if mark.get("name") == "ParameterMetadata":
+                try:
+                    value = mark["value"] if isinstance(mark.get("value"), dict) else json.loads(_text(mark["value"]))
+                    return bool(value["kind"] == 2)
+                except (KeyError, TypeError, ValueError):
+                    return False
+    return False
+
+
+def _table(table: dict[str, Any]) -> dict[str, Any]:
+    group = _dict(table.get("calculationGroup"))
+    result: dict[str, Any] = {
+        "name": table.get("name"),
+        "data_category": _text(table.get("dataCategory")) or None,
+        **_pick(table, description="description"),
+        "columns": [_column(c) for c in table.get("columns") or [] if c.get("type") != "rowNumber"],
+        "measures": [_measure(m) for m in table.get("measures") or []],
+        "partitions": [_partition(p) for p in table.get("partitions") or []],
+        "hierarchies": [
+            {"name": h.get("name"), **_pick(h, description="description"), "is_hidden": bool(h.get("isHidden")),
+             "levels": [{"name": i.get("name"), **_pick(i, column="column")} for i in h.get("levels") or []]}
+            for h in table.get("hierarchies") or []],
+        "calculation_items": [
+            {"name": i.get("name"), "expression": _text(i.get("expression")), **_pick(i, description="description"),
+             **({"format_string_expression": code} if (code := _code(i, "formatStringDefinition")) else {})}
+            for i in group.get("calculationItems") or []],
+        "is_calculation_group": table.get("calculationGroup") is not None,
+        "calendars": [
+            {"name": c.get("name"), **_pick(c, description="description"), "groups": [
+                {"unit": _text(g.get("timeUnit")),
+                 "columns": [*filter(None, [g.get("primaryColumn")]), *(g.get("associatedColumns") or []),
+                             *(g.get("columns") or [])]}
+                for g in c.get("calendarColumnGroups") or []]}
+            for c in table.get("calendars") or []],
+    }
+    if table.get("isHidden"):
+        result["is_hidden"] = True
+    if table.get("excludeFromModelRefresh"):
+        result["excluded_from_refresh"] = True
+    if _is_field_parameter(table):
+        result["is_field_parameter"] = True
+    if result["is_calculation_group"]:
+        result["calculation_group"] = {
+            **_pick(group, precedence="precedence"),
+            # What the group does when none, or several, of its items are selected.
+            **{ours: code for ours, theirs in (("no_selection", "noSelectionExpression"),
+                                               ("several_selected", "multipleOrEmptySelectionExpression"))
+               if (code := _code(group, theirs))}}
+    if code := _code(table, "defaultDetailRowsDefinition"):
+        result["detail_rows"] = code
+    if policy := _dict(table.get("refreshPolicy")):
+        result["refresh_policy"] = {key: _text(value) for key, value in policy.items()}
+    result["hierarchy_count"] = len(result["hierarchies"])
+    result["calculation_item_count"] = len(result["calculation_items"])
+    return result
+
+
+def _relationship(link: dict[str, Any]) -> dict[str, Any]:
+    result = {
+        "id": link.get("name"),
+        "from_table": link.get("fromTable"), "from_field": link.get("fromColumn"),
+        "to_table": link.get("toTable"), "to_field": link.get("toColumn"),
+        "from_cardinality": _text(link.get("fromCardinality")) or "many",
+        "to_cardinality": _text(link.get("toCardinality")) or "one",
+        **_pick(link, cross_filtering="crossFilteringBehavior", security_filtering="securityFilteringBehavior",
+                join_on_date_behavior="joinOnDateBehavior"),
+        "is_active": link.get("isActive") is not False,
+    }
+    result["cardinality"] = f"{result['from_cardinality']}-to-{result['to_cardinality']}"
+    if link.get("relyOnReferentialIntegrity"):
+        result["assumes_integrity"] = True
+    return result
+
+
+def _expression(expression: dict[str, Any]) -> dict[str, Any]:
+    code = _text(expression.get("expression"))
+    marks = {a.get("name"): _text(a.get("value")) for a in expression.get("annotations") or []}
+    result = {"name": expression.get("name"), "expression": code, **_pick(
+        expression, description="description", query_group="queryGroup", bound_to="parameterValuesColumn")}
+    if marks.get("PBI_ResultType"):
+        result["result_type"] = marks["PBI_ResultType"]
+    if urls := re.findall(r'https?://[^\s"\')\]]+', code):
+        result["data_sources"] = sorted(set(urls))
+    return result
+
+
+_PARAMETERS = re.compile(r"\s*(?:(?://[^\n]*\n|/\*.*?\*/)\s*)*\(([^)]*)\)\s*=>", re.DOTALL)
+
+
+def _function(function: dict[str, Any]) -> dict[str, Any]:
+    body = _text(function.get("expression"))
+    parameters = _PARAMETERS.match(body)
+    return {"name": function.get("name"), "params": " ".join(parameters[1].split()) if parameters else "",
+            "body": body, **_pick(function, description="description")}
+
+
+def _filter_complexity(permissions: list[dict[str, Any]]) -> str:
+    score = 0
+    for permission in permissions:
+        code = permission["expression"].upper()
+        if "VAR " in code or " RETURN" in code:
+            score += 3
+        elif any(sign in code for sign in ("CALCULATE(", "FILTER(", "&&", "||", " IN {")):
+            score += 2
+        else:
+            score += 1
+    return "high" if score >= 3 else "medium" if score == 2 else "low" if score else "none"
+
+
+def _role(role: dict[str, Any]) -> dict[str, Any]:
+    """A role's row filters and what it hides. Its members are only counted: their names stay out of the document."""
+    name = role.get("name")
+    filters, hidden = [], []
+    for permission in role.get("tablePermissions") or []:
+        table = permission.get("name")
+        if code := _text(permission.get("filterExpression")):
+            filters.append({"table": table, "expression": code, "filter": code})
+        if permission.get("metadataPermission") == "none":
+            hidden.append({"table": table, "column": None})
+        hidden += [{"table": table, "column": column.get("name")}
+                   for column in permission.get("columnPermissions") or []
+                   if column.get("metadataPermission") == "none"]
+    return {
+        "name": name,
+        **_pick(role, description="description"),
+        "model_permission": _text(role.get("modelPermission")) or None,
+        "table_permissions": filters,
+        "tables": [f["table"] for f in filters],
+        "hidden_objects": hidden,
+        "member_count": len(role.get("members") or []),
+        "looks_like_personal_name": looks_like_personal_name(name) if name else False,
+        "filtered_table_count": len(filters),
+        "has_rls": bool(filters),
+        "role_filter_complexity": _filter_complexity(filters),
+    }
+
+
+def _model(model: dict[str, Any]) -> dict[str, Any]:
+    marks = {a.get("name"): _text(a.get("value")) for a in model.get("annotations") or []}
+    try:
+        order = json.loads(marks.get("PBI_QueryOrder") or "[]")
+    except ValueError:
+        order = []
+    return {
+        "culture": _text(model.get("culture")) or None,
+        **_pick(model, description="description", default_mode="defaultMode", default_data_view="defaultDataView"),
+        "data_source_version": _text(model.get("defaultPowerBIDataSourceVersion")) or None,
+        "table_refs": [t.get("name") for t in model.get("tables") or []],
+        "query_groups": [g.get("folder") for g in model.get("queryGroups") or []],
+        "query_order": order,
+    }
+
+
+def _translations(culture: str, item: dict[str, Any], path: list[str]) -> list[dict[str, Any]]:
+    """Every translated name, description and folder, with the way to the object it belongs to."""
+    found = [{"culture": culture, "path": path, "kind": kind, "text": text}
+             for kind in ("Caption", "Description", "DisplayFolder") if (text := _text(item.get(f"translated{kind}")))]
+    for kind in ("tables", "columns", "measures", "hierarchies", "levels"):
+        for child in item.get(kind) or []:
+            found += _translations(culture, child, [*path, kind, child.get("name")])
+    return found
+
+
 class TmdlParser:
-    """Lightweight parser for TMDL (Tabular Model Definition Language) files."""
+    """One TMDL text by itself, for callers that hold a single file."""
 
     @staticmethod
-    def parse_table(text: str) -> typing.Any:
-        """Extract table name, columns, measures, partitions, hierarchies and calc-group hints."""
-        result: dict[typing.Any, typing.Any] = {
-            "columns": [],
-            "measures": [],
-            "partitions": [],
-            "hierarchies": [],
-            "calculation_items": [],
-            "name": None,
-            "data_category": None,
-            "lineage_tag": None,
-            "is_calculation_group": False,
-            "hierarchy_count": 0,
-            "calculation_item_count": 0,
-        }
-        if not text:
-            return result
-        text = text.replace("\r\n", "\n").replace("\r", "\n")
-
-        m = re.search(r"^table\s+(?:'([^']+)'|(\S+))", text, re.MULTILINE)
-        if m:
-            result["name"] = m.group(1) or m.group(2)
-
-        # Restrict table-level properties to the table header before nested child declarations.
-        header_end = re.search(
-            r"^\t(?:column|measure|partition|hierarchy|calculationGroup)\b", text, re.MULTILINE
-        )
-        table_header = text[: header_end.start()] if header_end else text
-
-        m2 = re.search(r"^\tdataCategory:\s*(.+)$", table_header, re.MULTILINE)
-        if m2:
-            result["data_category"] = m2.group(1).strip()
-
-        m3 = re.search(r"^\tlineageTag:\s*(\S+)", table_header, re.MULTILINE)
-        if m3:
-            result["lineage_tag"] = m3.group(1).strip()
-
-        if re.search(r"^\tisHidden\s*$", table_header, re.MULTILINE) or re.search(
-            r"^\tchangedProperty\s*=\s*IsHidden\b", table_header, re.MULTILINE
-        ):
-            result["is_hidden"] = True
-        if re.search(r"^\tcalculationGroup\b", text, re.MULTILINE):
-            result["is_calculation_group"] = True
-
-        # Match both physical columns (`column Name`) and calculated columns (`column Name = <expr>`),
-        # tolerating blank lines inside blocks and files without a trailing newline.
-        _block_stop = (
-            r"(?=\n\t(?:measure|column|partition|hierarchy|calculationItem|annotation|changedProperty|"
-            r"calculationGroup)\b|\Z)"
-        )
-        for cm in re.finditer(
-            r"^\tcolumn\s+(?:'([^']+)'|(\S+))(?:[ \t]*=[^\n]*)?[ \t]*(?:\n([\s\S]*?))?" + _block_stop,
-            text,
-            re.MULTILINE,
-        ):
-            col_name = cm.group(1) or cm.group(2)
-            col_body = cm.group(3) or ""
-            col: dict[typing.Any, typing.Any] = {"name": col_name}
-            dt = re.search(r"dataType:\s*(\S+)", col_body)
-            if dt:
-                col["data_type"] = dt.group(1)
-            fmt = re.search(r"formatString:\s*(.+)", col_body)
-            if fmt:
-                col["format_string"] = fmt.group(1).strip()
-            if re.search(r"\bisKey\b", col_body):
-                col["is_key"] = True
-            src = re.search(r"sourceColumn:\s*(.+)", col_body)
-            if src:
-                col["source_column"] = src.group(1).strip()
-            sb = re.search(r"summarizeBy:\s*(\S+)", col_body)
-            if sb:
-                col["summarize_by"] = sb.group(1)
-            if re.search(r"^\t\tisHidden\b", col_body, re.MULTILINE):
-                col["is_hidden"] = True
-            sbc = re.search(r"sortByColumn:\s*(?:'([^']+)'|(\S+))", col_body)
-            if sbc:
-                col["sort_by_column"] = sbc.group(1) or sbc.group(2)
-            dc = re.search(r"dataCategory:\s*(.+)", col_body)
-            if dc:
-                col["data_category"] = dc.group(1).strip()
-            result["columns"].append(col)
-
-        for mm in re.finditer(
-            r"^\tmeasure\s+(?:'([^']+)'|(\S+))\s*=([\s\S]*?)(?=\n\t(?:measure|column|partition|hierarchy|calculationItem|annotation|changedProperty|calculationGroup)\b|\n\t\n|\Z)",
-            text,
-            re.MULTILINE,
-        ):
-            meas_name = mm.group(1) or mm.group(2)
-            meas_body_raw = mm.group(3)
-            meas: dict[typing.Any, typing.Any] = {"name": meas_name}
-            dax_lines: list[typing.Any] = []
-            for line in meas_body_raw.split("\n"):
-                stripped = line.strip()
-                if (
-                    stripped.startswith("lineageTag:")
-                    or stripped.startswith("formatString:")
-                    or stripped.startswith("annotation ")
-                    or stripped.startswith("displayFolder:")
-                ):
-                    break
-                if stripped and stripped != "```":
-                    dax_lines.append(stripped)
-            meas["expression"] = "\n".join(dax_lines).strip()
-            fmt2 = re.search(r"formatString:\s*(.+)", meas_body_raw)
-            if fmt2:
-                meas["format_string"] = fmt2.group(1).strip()
-            df = re.search(r"displayFolder:\s*(.+)", meas_body_raw)
-            if df:
-                meas["display_folder"] = df.group(1).strip().strip('"')
-            if re.search(r"\bkpi\b", meas_body_raw, re.IGNORECASE):
-                meas["has_kpi"] = True
-            result["measures"].append(meas)
-
-        for pm in re.finditer(
-            r"^\tpartition\s+(?:'([^']+)'|(\S+))\s*=\s*(\w+)[ \t]*(?:\n([\s\S]*?))?" + _block_stop,
-            text,
-            re.MULTILINE,
-        ):
-            part_name = pm.group(1) or pm.group(2)
-            part_mode_type = pm.group(3)
-            part_body = pm.group(4) or ""
-            part: dict[typing.Any, typing.Any] = {"name": part_name, "type": part_mode_type}
-            mode_m = re.search(r"mode:\s*(\S+)", part_body)
-            if mode_m:
-                part["mode"] = mode_m.group(1)
-            src_match = re.search(r"source\s*=\s*\n?([\s\S]*)", part_body)
-            if src_match:
-                raw_src = src_match.group(1)
-                if part_mode_type == "calculated":
-                    part["calculated_dax"] = raw_src.strip()
-                else:
-                    src_lines = [line.strip() for line in raw_src.split("\n") if line.strip()]
-                    part["m_expression"] = "\n".join(src_lines)
-            result["partitions"].append(part)
-
-        hierarchy_headers = list(re.finditer(r"^\thierarchy\s+(?:'([^']+)'|(\S+))\s*$", text, re.MULTILINE))
-        for i, hm in enumerate(hierarchy_headers):
-            hname = hm.group(1) or hm.group(2)
-            start = hm.end()
-            end = hierarchy_headers[i + 1].start() if i + 1 < len(hierarchy_headers) else len(text)
-            hbody = text[start:end]
-            hierarchy: dict[typing.Any, typing.Any] = {"name": hname, "levels": []}
-            current_level = None
-            for line in hbody.splitlines():
-                lm = re.match(r"^\t\tlevel\s+(?:'([^']+)'|(\S+))\s*$", line)
-                if lm:
-                    current_level = {"name": lm.group(1) or lm.group(2)}
-                    hierarchy["levels"].append(current_level)
-                    continue
-                if current_level:
-                    column_match = re.match(r"^\t\t\tcolumn:\s*(.+)$", line)
-                    if column_match:
-                        current_level["column"] = column_match.group(1).strip()
-            result["hierarchies"].append(hierarchy)
-
-        for cim in re.finditer(
-            r"^\tcalculationItem\s+(?:'([^']+)'|(\S+))\s*=([\s\S]*?)(?=\n\t(?:calculationItem|annotation|changedProperty)\b|\n\t\n|\Z)",
-            text,
-            re.MULTILINE,
-        ):
-            iname = cim.group(1) or cim.group(2)
-            ibody = cim.group(3)
-            item: dict[typing.Any, typing.Any] = {"name": iname}
-            expr_lines: list[typing.Any] = []
-            for line in ibody.split("\n"):
-                stripped = line.strip()
-                if stripped.startswith("formatStringDefinition:") or stripped.startswith("annotation "):
-                    break
-                if stripped and stripped != "```":
-                    expr_lines.append(stripped)
-            item["expression"] = "\n".join(expr_lines).strip()
-            fsd = re.search(r"formatStringDefinition:\s*(.+)", ibody)
-            if fsd:
-                item["format_string_expression"] = fsd.group(1).strip()
-            result["calculation_items"].append(item)
-            result["is_calculation_group"] = True
-
-        result["hierarchy_count"] = len(result["hierarchies"])
-        result["calculation_item_count"] = len(result["calculation_items"])
-        return result
+    def _read(text: str | None, collection: str) -> list[dict[str, Any]]:
+        database, _ = tmdl.read_tmdl([("", text or "")])
+        return database["model"].get(collection) or []
 
     @staticmethod
-    def _split_column_ref(ref: str) -> tuple[str, str] | None:
-        """Split a TMDL ``Table.Column`` reference, respecting single-quoted names containing dots."""
-        m = re.fullmatch(r"(?:'((?:[^']|'')+)'|([^.'\s]+))\.(?:'((?:[^']|'')+)'|([^.'\s]+))", ref.strip())
-        if not m:
-            return None
-        table = (m.group(1) or m.group(2) or "").replace("''", "'").strip()
-        field = (m.group(3) or m.group(4) or "").replace("''", "'").strip()
-        return (table, field) if table and field else None
+    def parse_table(text: str) -> dict[str, Any]:
+        return _table(next(iter(TmdlParser._read(text, "tables")), {}))
 
     @staticmethod
-    def parse_relationships(text: str) -> typing.Any:
-        """Extract relationships from relationships.tmdl."""
-        rels: list[typing.Any] = []
-        if not text:
-            return rels
-        text = text.replace("\r\n", "\n").replace("\r", "\n")
-        for rm in re.finditer(r"^relationship\s+(\S+)[ \t]*(?:\n([\s\S]*?))?(?=\n^relationship\s|\Z)", text, re.MULTILINE):
-            rel_id = rm.group(1)
-            body = rm.group(2) or ""
-            rel: dict[typing.Any, typing.Any] = {"id": rel_id}
-            fc = re.search(r"fromColumn:\s*(.+)", body)
-            tc = re.search(r"toColumn:\s*(.+)", body)
-            if fc:
-                rel["from_column"] = fc.group(1).strip()
-                split_from = TmdlParser._split_column_ref(rel["from_column"])
-                if split_from:
-                    rel["from_table"], rel["from_field"] = split_from
-            if tc:
-                rel["to_column"] = tc.group(1).strip()
-                split_to = TmdlParser._split_column_ref(rel["to_column"])
-                if split_to:
-                    rel["to_table"], rel["to_field"] = split_to
-            cf = re.search(r"crossFilteringBehavior:\s*(\S+)", body)
-            if cf:
-                rel["cross_filtering"] = cf.group(1)
-            ia = re.search(r"isActive:\s*(\S+)", body)
-            if ia:
-                rel["is_active"] = ia.group(1).lower() == "true"
-            cd = re.search(r"cardinality:\s*(\S+)", body)
-            if cd:
-                rel["cardinality"] = cd.group(1)
-            sf = re.search(r"securityFilteringBehavior:\s*(\S+)", body)
-            if sf:
-                rel["security_filtering"] = sf.group(1)
-            jd = re.search(r"joinOnDateBehavior:\s*(\S+)", body)
-            if jd:
-                rel["join_on_date_behavior"] = jd.group(1)
-            rels.append(rel)
-        return rels
+    def parse_role(text: str) -> dict[str, Any]:
+        return _role(next(iter(TmdlParser._read(text, "roles")), {}))
 
     @staticmethod
-    def parse_expressions(text: str) -> typing.Any:
-        """Extract named expressions from expressions.tmdl."""
-        exprs: list[typing.Any] = []
-        if not text:
-            return exprs
-        for em in re.finditer(
-            r"^expression\s+(?:'([^']+)'|(\S+))\s*=([\s\S]*?)(?=\n^expression\s|\Z)", text, re.MULTILINE
-        ):
-            name = em.group(1) or em.group(2)
-            body = em.group(3)
-            expr: dict[typing.Any, typing.Any] = {"name": name}
-            lt = re.search(r"lineageTag:\s*(\S+)", body)
-            if lt:
-                expr["lineage_tag"] = lt.group(1)
-            qg = re.search(r"queryGroup:\s*(?:'([^']+)'|(\S+))", body)
-            if qg:
-                expr["query_group"] = qg.group(1) or qg.group(2)
-            rt = re.search(r"PBI_ResultType\s*=\s*(\S+)", body)
-            if rt:
-                expr["result_type"] = rt.group(1)
-            urls = re.findall(r'https?://[^\s"\')\]]+', body)
-            if urls:
-                expr["data_sources"] = list(set(urls))
-            expr_lines: list[typing.Any] = []
-            for line in body.split("\n"):
-                s = line.strip()
-                if s.startswith("lineageTag:") or s.startswith("queryGroup:") or s.startswith("annotation "):
-                    continue
-                if s:
-                    expr_lines.append(s)
-            expr["expression"] = "\n".join(expr_lines)
-            exprs.append(expr)
-        return exprs
-
-    @staticmethod
-    def parse_model(text: str) -> typing.Any:
-        """Extract model-level metadata from model.tmdl."""
-        info: dict[typing.Any, typing.Any] = {
-            "culture": None,
-            "table_refs": [],
-            "annotations": {},
-            "query_groups": [],
-            "data_source_version": None,
-        }
-        if not text:
-            return info
-        cm = re.search(r"culture:\s*(\S+)", text)
-        if cm:
-            info["culture"] = cm.group(1)
-        dv = re.search(r"defaultPowerBIDataSourceVersion:\s*(\S+)", text)
-        if dv:
-            info["data_source_version"] = dv.group(1)
-        for tr in re.finditer(r"ref table\s+(?:'([^']+)'|(\S+))", text):
-            info["table_refs"].append(tr.group(1) or tr.group(2))
-        for qg in re.finditer(r"queryGroup\s+'([^']+)'", text):
-            info["query_groups"].append(qg.group(1))
-        qo = re.search(r"PBI_QueryOrder\s*=\s*\[([^\]]+)\]", text)
-        if qo:
-            info["query_order"] = [q.strip().strip('"') for q in qo.group(1).split(",")]
-        return info
-
-    @staticmethod
-    def parse_role(text: str) -> typing.Any:
-        """Extract role definition with model and table permissions.
-
-        Handles role definitions from TMDL files in /definition/roles/ directory.
-        Supports:
-        - Both quoted names ('Regional Managers') and unquoted names (Readers)
-        - Single-line and multi-line DAX expressions
-        - Table permissions with VAR/RETURN patterns
-        """
-        result: dict[typing.Any, typing.Any] = {
-            "name": None,
-            "model_permission": None,
-            "table_permissions": [],
-            "tables": [],
-            "looks_like_personal_name": False,
-            "filtered_table_count": 0,
-            "has_rls": False,
-            "role_filter_complexity": "none",
-        }
-        if not text:
-            return result
-
-        # Extract role name (quoted or unquoted)
-        name_match = re.match(r"^role\s+(?:'([^']+)'|(\S+))", text, re.MULTILINE)
-        if name_match:
-            role_name = (name_match.group(1) or name_match.group(2) or "").strip()
-            result["name"] = role_name or None
-            result["looks_like_personal_name"] = looks_like_personal_name(role_name) if role_name else False
-
-        # Extract modelPermission
-        mp_match = re.search(r"modelPermission:\s*(\w+)", text)
-        if mp_match:
-            result["model_permission"] = mp_match.group(1)
-
-        # Extract tablePermissions with their filter DAX expressions
-        # Use a state machine approach to handle multi-line expressions
-        lines = text.split("\n")
-        i = 0
-        while i < len(lines):
-            line = lines[i]
-
-            # Match tablePermission line - capture table name and optional inline expression
-            # Pattern handles: tablePermission TABLENAME = EXPRESSION  or  tablePermission TABLENAME =
-            tp_match = re.match(r"^(\s*)tablePermission\s+(?:'([^']+)'|(\S+))\s*=\s*(.*)", line)
-            if tp_match:
-                table_name = tp_match.group(2) or tp_match.group(3)
-                indent = tp_match.group(1)
-                remaining = tp_match.group(4).strip() if tp_match.group(4) else None
-                expr_parts: list[typing.Any] = []
-
-                # If there's content after '=' on the same line, include it
-                if remaining:
-                    expr_parts.append(remaining)
-
-                i += 1
-
-                # Continue collecting lines until we hit another tablePermission, annotation,
-                # or a line at the same or lower indentation level (indicating end of this permission)
-                while i < len(lines):
-                    next_line = lines[i]
-                    next_line_stripped = next_line.strip()
-
-                    # Skip empty lines but track them for proper formatting
-                    if not next_line_stripped:
-                        i += 1
-                        continue
-
-                    # Stop conditions (in order of priority)
-                    # 1. Another tablePermission or annotation
-                    if re.match(r"^\s*(tablePermission|annotation)\s+", next_line_stripped):
-                        break
-
-                    # 2. Role definition or modelPermission (top-level constructs)
-                    if re.match(r"^(role|modelPermission)\s+", next_line_stripped):
-                        break
-
-                    # 3. A new construct at the same base level (role-level construct without prefix)
-                    # The base indent is typically 1 tab for role contents
-                    next_indent_level = len(next_line) - len(next_line.lstrip())
-                    base_indent_level = len(indent) if indent else 0
-
-                    # If line is at or less than base indent (and not DAX content), it's a new construct
-                    # But we need to be careful - DAX expressions themselves may be indented
-                    # Check if it looks like a TMDL construct (role, tablePermission, annotation, etc.)
-                    if next_indent_level <= base_indent_level and re.match(
-                        r"^[a-zA-Z_][a-zA-Z0-9_]*(?:\s|$)", next_line_stripped
-                    ):
-                        # Check that it's not just indented DAX code
-                        first_word = next_line_stripped.split()[0] if next_line_stripped else ""
-                        # Common TMDL constructs at role level
-                        if first_word in (
-                            "role",
-                            "modelPermission",
-                            "tablePermission",
-                            "annotation",
-                            "member",
-                            "changedProperty",
-                        ):
-                            break
-
-                    # This line is part of the expression (preserve original indentation in content)
-                    expr_parts.append(next_line_stripped)
-                    i += 1
-
-                # Build the complete expression
-                if expr_parts:
-                    # Join with newlines to preserve multi-line structure better than spaces
-                    full_expr = "\n".join(expr_parts)
-                    # Normalize consecutive whitespace but preserve newlines
-                    full_expr = re.sub(r"[ \t]+", " ", full_expr)
-                    full_expr = full_expr.strip()
-                else:
-                    full_expr = "(no filter)"
-
-                # "expression" is what the renderer and the observation rules read; "filter" is kept for
-                # anything still using the older name.
-                result["table_permissions"].append(
-                    {"table": table_name, "expression": full_expr, "filter": full_expr}
-                )
-                continue
-            i += 1
-
-        result["tables"] = [tp.get("table") for tp in result.get("table_permissions", []) if tp.get("table")]
-        result["filtered_table_count"] = len(result.get("table_permissions", []))
-        result["has_rls"] = result["filtered_table_count"] > 0
-        complexity_score = 0
-        for tp in result.get("table_permissions", []):
-            expr = (tp.get("expression") or "").strip().upper()
-            if not expr or expr == "(NO FILTER)":
-                continue
-            if "VAR " in expr or " RETURN" in expr:
-                complexity_score += 3
-            elif any(tok in expr for tok in ("CALCULATE(", "FILTER(", "&&", "||", " IN {")):
-                complexity_score += 2
-            else:
-                complexity_score += 1
-        if complexity_score >= 3:
-            result["role_filter_complexity"] = "high"
-        elif complexity_score >= 2:
-            result["role_filter_complexity"] = "medium"
-        elif complexity_score >= 1 or result.get("table_permissions"):
-            result["role_filter_complexity"] = "low"
-        return result
-
-    @staticmethod
-    def parse_functions(text: str) -> typing.Any:
-        """Extract user-defined DAX functions from functions.tmdl.
-
-        Handles function definitions written as:
-            createOrReplace function <name>(<params>) as <return_type>
-                // documentation
-                <body>
-
-        Returns a list of dicts with:
-            - name          : function name
-            - params        : parameter string (may be empty)
-            - return_type   : DAX type (e.g. DOUBLE, DATETIME, BOOLEAN)
-            - documentation : list of comment lines
-            - body          : cleaned DAX body
-        """
-        funcs: list[typing.Any] = []
-        if not text:
-            return funcs
-        # Match createOrReplace function blocks (case-insensitive)
-        for m in re.finditer(
-            r"createOrReplace\s+function\s+(\w+)\(([^)]*)\)\s+as\s+(\w+)\s*\n",
-            text,
-            re.IGNORECASE,
-        ):
-            name = m.group(1)
-            params = m.group(2).strip()
-            return_type = m.group(3)
-            start = m.end()
-            # Find the end of the block (next createOrReplace or EOF)
-            next_match = re.search(r"createOrReplace\s+function", text[start:], re.IGNORECASE)
-            block = text[start : start + next_match.start()] if next_match else text[start:]
-            # Extract documentation comments and body
-            doc: list[typing.Any] = []
-            body_lines: list[typing.Any] = []
-            for line in block.splitlines():
-                s = line.strip()
-                if s.startswith("//"):
-                    doc.append(s.lstrip("/").strip())
-                elif s:
-                    body_lines.append(s)
-            funcs.append(
-                {
-                    "name": name,
-                    "params": params,
-                    "return_type": return_type,
-                    "documentation": doc,
-                    "body": "\n".join(body_lines),
-                }
-            )
-        return funcs
-
-    @staticmethod
-    def parse_functions_from_json(data: dict) -> typing.Any:
-        """Extract user-defined DAX functions from a JSON structure.
-
-        Looks for common patterns:
-            - data["functions"] list
-            - data["userDefinedFunctions"] list
-            - data["model"]["functions"] list
-            - Any list of dicts with name/params/returnType/body keys
-        """
-        funcs: list[typing.Any] = []
-        if not isinstance(data, dict):
-            return funcs
-
-        candidates: list[typing.Any] = []
-        # Direct keys
-        for key in ("functions", "userDefinedFunctions", "udf", "userDefined"):
-            if key in data and isinstance(data[key], list):
-                candidates.extend(data[key])
-        # Nested in model
-        if "model" in data and isinstance(data["model"], dict):
-            model = data["model"]
-            for key in ("functions", "userDefinedFunctions", "udf"):
-                if key in model and isinstance(model[key], list):
-                    candidates.extend(model[key])
-
-        for item in candidates:
-            if not isinstance(item, dict):
-                continue
-            name = item.get("name") or item.get("functionName") or item.get("id")
-            if not name:
-                continue
-            params = item.get("params", "")
-            if not params:
-                params = item.get("parameters", "")
-                if isinstance(params, list):
-                    params = ", ".join(str(p) for p in params)
-            return_type = item.get("returnType", "") or item.get("return_type", "") or item.get("type", "")
-            docs = item.get("documentation", "")
-            if isinstance(docs, list):
-                doc_list = [str(d) for d in docs]
-            elif isinstance(docs, str):
-                doc_list = [docs] if docs else []
-            else:
-                doc_list = []
-            body = item.get("body", "") or item.get("expression", "") or item.get("dax", "")
-            funcs.append(
-                {
-                    "name": str(name),
-                    "params": str(params),
-                    "return_type": str(return_type),
-                    "documentation": doc_list,
-                    "body": str(body),
-                }
-            )
-        return funcs
-
-    @staticmethod
-    def parse_functions_from_md(text: str) -> typing.Any:
-        """Extract user-defined DAX functions from a Markdown file.
-
-        Looks for:
-            - Code blocks with createOrReplace function syntax
-            - Section headers mentioning functions
-            - Table rows describing functions
-        """
-        funcs = TmdlParser.parse_functions(text)
-        if funcs:
-            return funcs
-
-        # Fallback: search for function signatures in code blocks
-        if not text:
-            return funcs
-
-        # Match DAX function signatures in markdown code blocks or plain text
-        pattern = re.compile(
-            r"(?:^|\n)\s*(?:```(?:dax)?\s*\n)?\s*"
-            r"(?:createOrReplace\s+)?function\s+(\w+)\s*\(([^)]*)\)\s*"
-            r"(?:\s*(?:as|->|returns?)\s+(\w+))?\s*\n"
-            r"([^`]*?)(?:```|\Z|\n\s*\n)",
-            re.IGNORECASE | re.DOTALL,
-        )
-        for m in pattern.finditer(text):
-            name = m.group(1)
-            params = m.group(2).strip()
-            return_type = m.group(3) or ""
-            body = m.group(4).strip() if m.group(4) else ""
-            funcs.append(
-                {
-                    "name": name,
-                    "params": params,
-                    "return_type": return_type,
-                    "documentation": [],
-                    "body": body,
-                }
-            )
-        return funcs
+    def parse_relationships(text: str) -> list[dict[str, Any]]:
+        return [_relationship(link) for link in TmdlParser._read(text, "relationships")]
 
 
 # ---------------------------------------------------------------------------
@@ -918,16 +593,17 @@ class TmdlParser:
 # ---------------------------------------------------------------------------
 
 
+MODEL_FOLDERS = (".SemanticModel", ".Dataset")  # the second is the name that older versions of Power BI gave it
+
+
 class PbipProject:
     """Represents one detected PBIP or PBIR project folder.
 
-    Supports three layouts:
-      A) Full PBIP:           folder contains *.pbip + Name.Report/ + Name.SemanticModel/
-      B) Standalone .Report:  the folder *is* the .Report (has .platform + definition.pbir)
-      C) PBIR report format:  .Report/definition/pages/<name>/page.json  (per-page files)
-         vs legacy format:    .Report/definition/report.json              (single monolithic file)
-
-    Both PBIR and legacy report formats are detected and handled transparently.
+    Supports two layouts:
+      A) Full PBIP:           folder contains *.pbip + Name.Report/ + Name.SemanticModel/ (or Name.Dataset/)
+      B) Standalone .Report:  the folder *is* the .Report
+    and two report formats: ``definition/pages/<name>/page.json`` with a file for each page and visual (PBIR), or
+    one ``report.json`` with everything in it, as Power BI wrote it before.
     """
 
     def __init__(self: typing.Any, project_dir: Path) -> None:
@@ -948,7 +624,8 @@ class PbipProject:
 
         # ── Layout B: this folder itself IS a .Report ──────────────────────
         if self.project_dir.name.endswith(".Report") and any(
-            (self.project_dir / marker).exists() for marker in (".platform", "definition.pbir")
+            (self.project_dir / marker).exists()
+            for marker in (".platform", "definition.pbir", "definition", "report.json")
         ):
             self.report_dir = self.project_dir
             self._detect_report_format()
@@ -985,7 +662,8 @@ class PbipProject:
             self.warnings.append("No .Report folder found")
 
         # .SemanticModel folder
-        sm_dirs = sorted(d for d in self.project_dir.iterdir() if d.is_dir() and d.name.endswith(".SemanticModel"))
+        sm_dirs = sorted((d for d in self.project_dir.iterdir() if d.is_dir() and d.name.endswith(MODEL_FOLDERS)),
+                         key=lambda d: (d.suffix != MODEL_FOLDERS[0], d.name))
         if sm_dirs:
             # With several models in one folder, the report says which one is its own.
             linked = self._linked_model(self.project_dir) if len(sm_dirs) > 1 else None
@@ -1004,7 +682,7 @@ class PbipProject:
         return None
 
     def _linked_model(self: typing.Any, inside: Path) -> Path | None:
-        """The local .SemanticModel folder that definition.pbir references, only if it lies directly in ``inside``.
+        """The local model folder that definition.pbir references, only if it lies directly in ``inside``.
 
         The reference comes from the project file, so it must not be able to point the reader anywhere else on disk.
         """
@@ -1018,20 +696,14 @@ class PbipProject:
             target = (self.report_dir / path.replace("\\", "/")).resolve()
         except (OSError, ValueError):  # not a path this system can express
             return None
-        if target.name.endswith(".SemanticModel") and target.parent == inside.resolve() and target.is_dir():
+        if target.name.endswith(MODEL_FOLDERS) and target.parent == inside.resolve() and target.is_dir():
             found: Path = inside / target.name
             return found
         self.warnings.append(f"The report's semantic model was not found at {path}; its tables and measures are missing")
         return None
 
     def _detect_report_format(self: typing.Any) -> typing.Any:
-        """Determine whether the .Report uses PBIR (per-file) or legacy (monolithic) format.
-
-        PBIR format:  definition/pages/<PageName>/page.json exists
-        Legacy format: definition/report.json has a "sections" key
-
-        Sets self.report_format and self.pbir_file.
-        """
+        """Find out which of the two formats the report has. Sets self.report_format and self.pbir_file."""
         if not self.report_dir:
             return
 
@@ -1050,17 +722,12 @@ class PbipProject:
                 self.report_format = "pbir"
                 return
 
-        # Legacy: single report.json with sections[]
-        report_json_path = defn / "report.json"
-        if report_json_path.exists():
-            rj = safe_read_json(report_json_path)
-            if rj and "sections" in rj:
-                self.report_format = "legacy"
-                return
-
-        # Fallback: if report.json exists but no sections, treat as PBIR-like
-        if report_json_path.exists():
-            self.report_format = "pbir"
+        # The older format: one report.json, beside definition.pbir, that holds the pages as "sections"
+        whole = safe_read_json(self.report_dir / "report.json")
+        if isinstance(whole, dict) and "sections" in whole:
+            self.report_format = "legacy"
+        elif (defn / "report.json").exists():
+            self.report_format = "pbir"  # a report without pages
         else:
             self.warnings.append("Could not determine report format (no page subfolders or report.json sections)")
 
@@ -1086,7 +753,6 @@ class ReportExtractor:
     def __init__(self: typing.Any, report_dir: Path, report_format: str = "pbir") -> None:
         self.report_dir = report_dir
         self.report_format = report_format
-        self.platform: dict | None = None
         self.pbir: dict | None = None
         self.report_json: dict | None = None
         self.version_json: dict | None = None
@@ -1096,23 +762,14 @@ class ReportExtractor:
 
     def extract(self: typing.Any) -> typing.Any:
         """Run full extraction, return structured dict."""
-        self.platform = safe_read_json(self.report_dir / ".platform")
         self.pbir = safe_read_json(self.report_dir / "definition.pbir")
         defn = self.report_dir / "definition"
         self.report_json = safe_read_json(defn / "report.json")
         self.version_json = safe_read_json(defn / "version.json")
         self.pages_meta = safe_read_json(defn / "pages" / "pages.json")
 
-        result: dict[typing.Any, typing.Any] = {}
-
-        # Platform info
-        if self.platform:
-            meta = self.platform.get("metadata", {})
-            result["display_name"] = meta.get("displayName", UNKNOWN)
-            result["type"] = meta.get("type", UNKNOWN)
-            cfg = self.platform.get("config", {})
-            result["logical_id"] = cfg.get("logicalId", UNKNOWN)
-        else:
+        result: dict[typing.Any, typing.Any] = read_identity(self.report_dir)
+        if not result:
             self.warnings.append(".platform file missing or unreadable")
 
         # Dataset reference
@@ -1845,126 +1502,78 @@ class ReportExtractor:
 
 
 class SemanticModelExtractor:
-    """Extracts metadata from a .SemanticModel folder."""
+    """Extracts metadata from a .SemanticModel folder, or a .Dataset folder as it was called before."""
 
     def __init__(self: typing.Any, sm_dir: Path) -> None:
         self.sm_dir = sm_dir
         self.warnings: list[str] = []
 
     def extract(self: typing.Any) -> typing.Any:
-        result: dict[typing.Any, typing.Any] = {}
-
-        platform = safe_read_json(self.sm_dir / ".platform")
-        if platform:
-            meta = platform.get("metadata", {})
-            result["display_name"] = meta.get("displayName", UNKNOWN)
-            result["type"] = meta.get("type", UNKNOWN)
-            cfg = platform.get("config", {})
-            result["logical_id"] = cfg.get("logicalId", UNKNOWN)
-        else:
+        result: dict[typing.Any, typing.Any] = read_identity(self.sm_dir)
+        if not result:
             self.warnings.append(".platform file missing or unreadable in SemanticModel")
-
-        pbism = safe_read_json(self.sm_dir / "definition.pbism")
-        if pbism:
-            result["pbism_version"] = pbism.get("version", UNKNOWN)
+        settings = next(filter(None, (safe_read_json(self.sm_dir / f"definition.{suffix}")
+                                      for suffix in ("pbism", "pbidataset"))), None)
+        if settings:
+            result["pbism_version"] = settings.get("version", UNKNOWN)
         else:
             self.warnings.append("definition.pbism missing or unreadable")
 
-        db_text = safe_read_text(self.sm_dir / "definition" / "database.tmdl")
-        if db_text:
-            cl = re.search(r"compatibilityLevel:\s*(\d+)", db_text)
-            if cl:
-                result["compatibility_level"] = int(cl.group(1))
+        database, problems = tmdl.read_model(self.sm_dir)
+        model = database["model"]
+        self.warnings += problems
+        level = _text(database.get("compatibilityLevel"))
+        if level.isdigit():
+            result["compatibility_level"] = int(level)
         else:
-            self.warnings.append("database.tmdl missing")
+            self.warnings.append("The model's compatibility level was not found")
 
-        model_text = safe_read_text(self.sm_dir / "definition" / "model.tmdl")
-        model_info = TmdlParser.parse_model(model_text)
-        result["model"] = model_info
+        def by_name(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+            return sorted(items, key=lambda item: str(item["name"]).casefold())
 
-        rel_text = safe_read_text(self.sm_dir / "definition" / "relationships.tmdl")
-        result["relationships"] = TmdlParser.parse_relationships(rel_text)
+        result["model"] = _model(model)
+        result["tables"] = by_name([_table(t) for t in model.get("tables") or []])
+        result["relationships"] = [_relationship(r) for r in model.get("relationships") or []]
+        result["expressions"] = [_expression(e) for e in model.get("expressions") or []]
+        result["functions"] = [_function(f) for f in model.get("functions") or []]
+        result["roles"] = by_name([_role(r) for r in model.get("roles") or []])
+        result["perspectives"] = [
+            {"name": p.get("name"), **_pick(p, description="description"), "tables": [
+                {"name": t.get("name"), "include_all": bool(t.get("includeAll")), **{
+                    kind: [i.get("name") for i in t.get(kind) or []]
+                    for kind in ("columns", "measures", "hierarchies")}}
+                for t in p.get("tables") or []]}
+            for p in model.get("perspectives") or []]
+        result["cultures"] = [c.get("name") for c in model.get("cultures") or []]
+        result["translations"] = [
+            text for c in model.get("cultures") or []
+            for text in _translations(str(c.get("name")), _dict(_dict(c.get("translations")).get("model")), [])]
+        sources = {url for expression in result["expressions"] for url in expression.get("data_sources", [])}
+        for source in model.get("dataSources") or []:  # only where it is: never the login or a connection string
+            address = _dict(_dict(source.get("connectionDetails")).get("address"))
+            place = "/".join(filter(None, (_text(address.get(part)) for part in ("server", "database", "url", "path"))))
+            sources.add(place or str(source.get("name")))
+        result["data_sources"] = sorted(sources)
+        if not result["tables"]:
+            self.warnings.append("No tables found in the semantic model")
 
-        expr_text = safe_read_text(self.sm_dir / "definition" / "expressions.tmdl")
-        result["expressions"] = TmdlParser.parse_expressions(expr_text)
-
-        func_text = safe_read_text(self.sm_dir / "definition" / "functions.tmdl")
-        funcs = TmdlParser.parse_functions(func_text)
-
-        # If functions.tmdl yielded nothing, search broader in the semantic model
-        if not funcs:
-            # Search JSON files
-            for json_file in self.sm_dir.rglob("*.json"):
-                try:
-                    data = safe_read_json(json_file)
-                    if isinstance(data, dict):
-                        found = TmdlParser.parse_functions_from_json(data)
-                        if found:
-                            funcs.extend(found)
-                except Exception:
-                    pass
-
-            # Search .md and .txt files
-            for ext in ("*.md", "*.txt"):
-                for text_file in self.sm_dir.rglob(ext):
-                    text = safe_read_text(text_file)
-                    if text:
-                        found = TmdlParser.parse_functions_from_md(text)
-                        if found:
-                            funcs.extend(found)
-
-        # Deduplicate by name
-        seen = set()
-        deduped: list[typing.Any] = []
-        for f in funcs:
-            if f["name"] not in seen:
-                seen.add(f["name"])
-                deduped.append(f)
-        result["functions"] = deduped
-
-        all_sources = set()
-        for expr in result["expressions"]:
-            for src in expr.get("data_sources", []):
-                all_sources.add(src)
-        result["data_sources"] = sorted(all_sources)
-
-        tables_dir = self.sm_dir / "definition" / "tables"
-        result["tables"] = []
-        if tables_dir.is_dir():
-            for tf in sorted(tables_dir.glob("*.tmdl")):
-                ttext = safe_read_text(tf)
-                tdata = TmdlParser.parse_table(ttext)
-                tdata["file"] = tf.name
-                result["tables"].append(tdata)
-        else:
-            self.warnings.append("tables directory not found")
-
-        result["table_count"] = len(result["tables"])
-        result["total_columns"] = sum(len(t.get("columns", [])) for t in result["tables"])
-        result["total_measures"] = sum(len(t.get("measures", [])) for t in result["tables"])
-        result["partition_count"] = sum(len(t.get("partitions", [])) for t in result["tables"])
-        result["hierarchy_count"] = sum(len(t.get("hierarchies", [])) for t in result["tables"])
-        result["calculation_item_count"] = sum(len(t.get("calculation_items", [])) for t in result["tables"])
+        tables = result["tables"]
+        result["table_count"] = len(tables)
+        result["total_columns"] = sum(len(t["columns"]) for t in tables)
+        result["total_measures"] = sum(len(t["measures"]) for t in tables)
+        result["partition_count"] = sum(len(t["partitions"]) for t in tables)
+        result["hierarchy_count"] = sum(len(t["hierarchies"]) for t in tables)
+        result["calculation_item_count"] = sum(len(t["calculation_items"]) for t in tables)
         result["relationship_count"] = len(result["relationships"])
         result["expression_count"] = len(result["expressions"])
         result["function_count"] = len(result["functions"])
-
-        cultures_dir = self.sm_dir / "definition" / "cultures"
-        result["cultures"] = []
-        if cultures_dir.is_dir():
-            for cf in cultures_dir.glob("*.tmdl"):
-                result["cultures"].append(cf.stem)
-
-        roles_dir = self.sm_dir / "definition" / "roles"
-        result["roles"] = []
-        if roles_dir.is_dir():
-            for rf in sorted(roles_dir.glob("*.tmdl")):
-                rtext = safe_read_text(rf)
-                rdata = TmdlParser.parse_role(rtext)
-                rdata["file"] = rf.name
-                result["roles"].append(rdata)
         result["role_count"] = len(result["roles"])
-        result["has_rls"] = any(r.get("table_permissions") for r in result["roles"])
+        result["has_rls"] = any(r["table_permissions"] for r in result["roles"])
+
+        result["unknown_items"] = dict(sorted(tmdl.unknown_names(database).items()))
+        if result["unknown_items"]:
+            self.warnings.append("The semantic model also has items that this version does not describe: " + ", ".join(
+                f"{name} ({count})" for name, count in result["unknown_items"].items()))
         result["parser_mode"] = "python_fallback"
         result["parser_warnings"] = list(self.warnings)
         result["parser_confidence"] = estimate_parser_confidence(result)

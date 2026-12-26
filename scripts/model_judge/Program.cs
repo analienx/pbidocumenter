@@ -1,7 +1,13 @@
 // The independent judge of scripts/ci_public_projects.py. Reads each model folder named on standard input with
-// Microsoft's own library and writes it back as JSON, one line per model. Used only in CI, never shipped.
+// Microsoft's own library and writes it back as JSON, one line per model. With --schema it writes the schema of that
+// JSON instead, which names everything the format can hold. Used only in CI, never shipped.
 using Tom = Microsoft.AnalysisServices.Tabular;
 
+if (args.Contains("--schema"))
+{
+    Console.WriteLine(Tom.JsonSerializer.GenerateSchema<Tom.Database>());
+    return;
+}
 var options = new Tom.SerializeOptions
 {
     IgnoreInferredObjects = true,

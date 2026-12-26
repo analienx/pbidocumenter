@@ -62,7 +62,7 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
                 "Warnings",
             )
         if (
-            (r.get("cardinality") or "").lower().startswith("many")
+            r.get("cardinality") == "many-to-many"
             and r.get("from_table") in dim_names
             and r.get("to_table") in dim_names
         ):
