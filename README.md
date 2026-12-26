@@ -71,8 +71,8 @@ Look before you install. These files were generated from the fictional **Contoso
 
 | Read it here | Open it in Word |
 | :-- | :-- |
-| **[Full 24-page specification (PDF)](docs/samples/Contoso-Retail-full.pdf)** | **[Full specification (.docx)](docs/samples/Contoso-Retail-full.docx)** |
-| [Gallery of full-page screenshots](docs/EXAMPLES.md) | [Concise 15-page specification (.docx)](docs/samples/Contoso-Retail-concise.docx) |
+| **[Full 26-page specification (PDF)](docs/samples/Contoso-Retail-full.pdf)** | **[Full specification (.docx)](docs/samples/Contoso-Retail-full.docx)** |
+| [Gallery of full-page screenshots](docs/EXAMPLES.md) | [Concise 16-page specification (.docx)](docs/samples/Contoso-Retail-concise.docx) |
 
 ### Every relationship, drawn once
 
@@ -82,7 +82,7 @@ Look before you install. These files were generated from the fictional **Contoso
 
 [![Report-page wireframe from the generated Word document: slicer, cards and charts, each with the field or measure it shows](docs/images/showcase/detail-wireframe.jpg)](docs/images/showcase/report-wireframe.jpg)
 
-The images above are previews. In the Word file these are **native shapes and connectors, not pictures**: you can move a box, change its text or restyle it. The Contoso document holds 9 grouped diagrams, 109 native shape elements, 19 connector endpoint pairs and no diagram stored as a picture. [How the diagrams are built](docs/ARCHITECTURE.md#native-word-diagrams--not-static-images).
+The images above are previews. In the Word file these are **native shapes and connectors, not pictures**: you can move a box, change its text or restyle it. The Contoso document holds 10 grouped diagrams, 117 native shape elements, 23 connector endpoint pairs and no diagram stored as a picture. [How the diagrams are built](docs/ARCHITECTURE.md#native-word-diagrams--not-static-images).
 
 <sub>CI compares this document with its source: 13 tables · 55 measures · 19 relationships · 5 pages · 54 visuals. [Evidence](docs/EXAMPLES.md#verified-against-the-original-pbip) · [Checksums](docs/samples/README.md)</sub>
 

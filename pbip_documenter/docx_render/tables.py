@@ -286,7 +286,8 @@ def data_table(
         p.paragraph_format.line_spacing = 1.0
         p.paragraph_format.keep_with_next = True  # never a heading row alone at the foot of a page
         _run(p, hdr, size=fsz, bold=True, color=C.PACIFIC)
-    for table_row, row in zip(list(t.rows)[1:], rows, strict=True):  # asking the table for each cell anew is slow
+    # Asking the table for each cell anew is slow.
+    for ri, (table_row, row) in enumerate(zip(list(t.rows)[1:], rows, strict=True)):
         table_row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))  # a row stays on one page
         for ci, (c, val) in enumerate(zip(table_row.cells, row, strict=False)):
             _set_w(c, ws[ci])
@@ -294,6 +295,8 @@ def data_table(
             p = c.paragraphs[0]
             p.paragraph_format.space_before = p.paragraph_format.space_after = Pt(0)
             p.paragraph_format.line_spacing = 1.0
+            if ri == len(rows) - 2:  # the last row is never alone on a page
+                p.paragraph_format.keep_with_next = True
             if val:
                 _run(p, str(val), size=fsz, color=C.CHARCOAL)
             else:  # an empty cell has the height of its paragraph mark, which is larger than the text

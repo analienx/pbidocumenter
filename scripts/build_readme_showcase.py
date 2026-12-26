@@ -56,8 +56,8 @@ def render_pdf_page(pdf: Path, page: int) -> Image.Image:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--evidence-dir", type=Path, required=True)
-    parser.add_argument("--run-id", default="51326383932")
-    parser.add_argument("--source-commit", default="c9eab76fa27d7fbe879494881b3e655dc6e49f74")
+    parser.add_argument("--run-id", default="51977551714")
+    parser.add_argument("--source-commit", default="58450bf6f87f2405c5dae27fe17effb4e93bc21d")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "docs/images")
     args = parser.parse_args()
     evidence = args.evidence_dir.resolve()
