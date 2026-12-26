@@ -23,6 +23,7 @@ import urllib.request
 from collections import Counter
 from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from functools import cache
 from pathlib import Path, PurePosixPath
 from typing import Any
 
@@ -31,6 +32,7 @@ from pbip_documenter import cli
 from pbip_documenter.analysis import tmdl
 
 PROJECTS = Path(__file__).with_name("public_projects.txt")
+INVENTED = Path(__file__).resolve().parents[1] / "pbip_documenter/tests/data/everything"
 KEEP = {".pbip", ".pbir", ".pbism", ".pbidataset", ".tmdl", ".bim", ".json", ".dax"}
 MODEL, REPORT = (".SemanticModel", ".Dataset"), ".Report"
 MAX_FILE = 30_000_000
@@ -375,7 +377,8 @@ def _old_format(report: Path) -> dict[str, Any]:
     single_marks = [m for m in marks if not m.get("children")] + [c for m in marks for c in m.get("children") or []]
     return {
         "pages": pages, "filters": {"filters": load(whole.get("filters"), [])},
-        "raw": [settings, load(whole.get("filters"), []), whole.get("pods")],
+        "raw": [settings, load(whole.get("filters"), []),
+                *(load(pod.get("parameters")) for pod in whole.get("pods") or [])],
         "bookmarks": [(m["name"], m.get("displayName")) for m in single_marks],
         "grouped": [(m.get("displayName"), child["name"]) for m in marks for child in m.get("children") or []],
         "measures": [e for x in settings.get("modelExtensions") or [] for e in x.get("entities") or []],
@@ -416,7 +419,7 @@ def raw_report(report: Path) -> Facts:
             for table, field in {p for f in visual["fields"] for p in pairs(f)}:
                 facts.add("fields in visuals", here, *key, table, field)
             title = next((e.get("properties") or {} for e in visual["frame"].get("title") or []), {})
-            if literal(title, "text") and literal(title, "show") != "false":
+            if words(literal(title, "text")) and literal(title, "show") != "false":
                 facts.add("visual titles", here, *key, words(literal(title, "text")))
             link = next((e.get("properties") or {} for e in visual["frame"].get("visualLink") or []), {})
             if literal(link, "bookmark") and literal(link, "show") == "true" and literal(link, "type") == "Bookmark":
@@ -466,9 +469,8 @@ def our_report(report: dict[str, Any]) -> Facts:
             facts.add("visual positions", "", *key, *(round(position.get(axis) or 0) for axis in ("x", "y")))
             filters(visual.get("filters") or [], *key)
             for field in visual.get("fields") or []:
-                for table, name in field.get("references") or [(field.get("entity"), field.get("property"))]:
-                    if table and name:
-                        facts.add("fields in visuals", "", *key, table, name)
+                for table, name in field["references"]:
+                    facts.add("fields in visuals", "", *key, table, name)
             if visual.get("title") and not visual.get("title_from_field"):
                 facts.add("visual titles", "", *key, words(visual["title"]))
             action = visual.get("action") or {}
@@ -476,9 +478,7 @@ def our_report(report: dict[str, Any]) -> Facts:
                 facts.add("bookmark buttons", "", *key, action["target_bookmark_id"])
             if visual.get("sync_group"):
                 facts.add("synced slicers", "", *key, visual["sync_group"])
-    for table, field in report.get("used_fields") or {
-            (f.get("entity"), f.get("property")) for page in report.get("pages") or []
-            for v in page.get("visuals") or [] for f in v.get("fields") or []}:
+    for table, field in report.get("used_fields") or []:
         facts.add("fields used anywhere", "", table, field)
     for mark in report.get("bookmarks") or []:
         facts.add("bookmarks", "", mark["id"], mark.get("display_name"))
@@ -536,12 +536,50 @@ def judge(folders: list[Path], program: Path) -> dict[str, dict[str, Any]]:
 
 def check_model(folder: Path, answer: dict[str, Any]) -> tuple[dict[str, list[int]], list[str]]:
     try:
-        ours = our_model(SemanticModelExtractor(folder).extract())
+        summary = SemanticModelExtractor(folder).extract()
     except Exception as error:
         return {}, [f"reading failed: {type(error).__name__}"]
     if answer["error"]:  # not a valid model for Microsoft's reader either: reading it must only not fail
         return {"models Microsoft's reader rejects": [1, 1, 0]}, []
-    return compare(microsoft_model(json.loads(answer["model"])), ours)
+    wanted = microsoft_model(json.loads(answer["model"]))
+    counts, problems = compare(wanted, our_model(summary))
+    problems += [warning.partition(": ")[2] for warning in summary["warnings"] if "could not be read" in warning]
+    # The same model in the older file format must give the same result.
+    with tempfile.TemporaryDirectory(suffix=".Dataset") as older:
+        Path(older, "model.bim").write_text(answer["model"], "utf-8")
+        same, different = compare(wanted, our_model(SemanticModelExtractor(Path(older)).extract()))
+    counts["facts read again from model.bim"] = [sum(column) for column in zip(*same.values(), strict=True)]
+    return counts, problems + [f"as model.bim: {problem}" for problem in different]
+
+
+def check_invented(program: Path) -> list[str]:
+    """The project with one of everything must be what Microsoft's software would accept. Its content may be printed."""
+    from jsonschema import Draft7Validator
+    from referencing import Registry, Resource
+
+    def schema(address: str) -> Resource[Any]:
+        with urllib.request.urlopen(address, timeout=60) as response:
+            return Resource.from_contents(json.load(response))
+
+    registry: Registry[Any] = Registry(retrieve=cache(schema))
+    problems = []
+    for file in sorted(path for path in INVENTED.rglob("*") if path.is_file()):
+        if file.suffix in (".json", ".pbip", ".pbir", ".pbism") or file.name == ".platform":
+            content = load(file)
+            errors = Draft7Validator({"$ref": content["$schema"]}, registry=registry).iter_errors(content)
+            problems += [f"{file.relative_to(INVENTED)}: {error.json_path}: {error.message[:200]}" for error in errors]
+    folder, report = INVENTED / "Everything.SemanticModel", INVENTED / "Everything.Report"
+    answer = judge([folder], program)[str(folder)]
+    if answer["error"]:
+        return [*problems, f"rejected by Microsoft's reader: {answer['error']} {answer['message']}"]
+    summary = build_project_summary(PbipProject(INVENTED))
+    for wanted, ours in ((microsoft_model(json.loads(answer["model"])), our_model(summary["semantic_model"])),
+                         (raw_report(report), our_report(summary["report"]))):
+        for kind in wanted.keys() | ours.keys():
+            want, have = wanted.get(kind, {}).keys(), ours.get(kind, {}).keys()
+            problems += [f"{kind}: missing {fact}" for fact in want - have]
+            problems += [f"{kind}: made up {fact}" for fact in have - want]
+    return problems
 
 
 def check_report(folder: Path, output: Path) -> tuple[dict[str, list[int]], list[str], float]:
@@ -553,7 +591,10 @@ def check_report(folder: Path, output: Path) -> tuple[dict[str, list[int]], list
     try:
         summary = build_project_summary(PbipProject(folder))
         if readable:
-            counts, problems = compare(wanted, our_report(summary.get("report") or {}))
+            report = summary.get("report") or {}
+            counts, problems = compare(wanted, our_report(report))
+            if report.get("unknown_items"):
+                problems.append(f"not put into words: {report['unknown_items']}")
     except Exception as error:
         problems.append(f"reading failed: {type(error).__name__}")
     for mode in ("default", "full"):
@@ -600,6 +641,7 @@ def check(part: str, program: Path, out: Path) -> None:
         if index == 1:
             schema = subprocess.run(["dotnet", str(program), "--schema"], capture_output=True, text=True, check=True,
                                     timeout=120).stdout
+            problems += [f"invented project: {problem}" for problem in check_invented(program)]
             if names := unlisted_names(json.loads(schema)):
                 problems.append(f"Microsoft's format: {len(names)} names on neither list: {', '.join(names)}")
         with ProcessPoolExecutor() as pool:

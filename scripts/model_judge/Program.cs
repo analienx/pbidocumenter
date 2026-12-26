@@ -16,7 +16,7 @@ var options = new Tom.SerializeOptions
 };
 while (Console.ReadLine() is { } folder)
 {
-    string? model = null, error = null;
+    string? model = null, error = null, message = null;
     try
     {
         var definition = Path.Combine(folder, "definition");
@@ -30,6 +30,7 @@ while (Console.ReadLine() is { } folder)
     catch (Exception problem)
     {
         error = problem.GetType().Name;
+        message = problem.Message;  // may quote the model: printed for the invented project only
     }
-    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { folder, model, error }));
+    Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new { folder, model, error, message }));
 }

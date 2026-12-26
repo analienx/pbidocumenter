@@ -1,0 +1,9 @@
+/// Sees the orders of one region.
+role Seller
+	modelPermission: read
+
+	tablePermission Orders = [Region] = USERPRINCIPALNAME ()
+
+	tablePermission 'Customer''s home'
+
+		columnPermission Street = none

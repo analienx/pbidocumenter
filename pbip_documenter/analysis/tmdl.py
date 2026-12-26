@@ -31,10 +31,10 @@ DESCRIBED = frozenset("""
     sourceExpression statusExpression summarization summarizeBy tablePermissions tables targetExpression timeUnit
     toCardinality toColumn toTable translatedCaption translatedDescription translatedDisplayFolder translations
     trendExpression type
-""".split())
+""".split())  # noqa: SIM905
 # Technical settings, internal marks, and what must not end up in a document (credentials, connection strings, members).
 LEFT_OUT = frozenset("""
-    account alignment alternateSourcePrecedence annotations attributeHierarchy automaticAggregationOptions
+    account alignment alternateSourcePrecedence annotations attributeHierarchy attributes automaticAggregationOptions
     changedProperties collation columnOriginColumn columnOriginTable connectionDetails connectionString
     contextExpression credential dataAccessOptions dataSourceDefaultMaxConnections
     dataSourceVariablesOverrideBehavior dataView defaultDirectLakeIndexingBehavior defaultMeasure directLakeBehavior
@@ -47,13 +47,14 @@ LEFT_OUT = frozenset("""
     refreshBookmark refreshedTime relatedColumnDetails remoteParameterName retainDataTillForceCalculate
     selectionExpressionBehavior showAsVariationsOnly sourceLineageTag sourceProviderType sourceQueryCulture start
     state statusDescription statusGraphic storageLocation stringIndex stringIndexingBehavior structureModifiedTime
-    systemManaged tableDetailPosition targetDescription targetFormatString timeout trendDescription trendGraphic
+    systemManaged table tableDetailPosition targetDescription targetFormatString timeout trendDescription trendGraphic
     valueFilterBehavior variations
-""".split())
+""".split())  # noqa: SIM905
 # Preview features that the document does not describe yet. A model that has one gets a remark about it.
 NOT_YET = frozenset("""
-    analyticsAIMetadata bindingInfoCollection excludedArtifacts measureAnalysisDefinition metadataAccessPolicy packages
-""".split())
+    analyticsAIMetadata bindingInfoCollection excludedArtifacts expressionContext measureAnalysisDefinition
+    metadataAccessPolicy packages
+""".split())  # noqa: SIM905
 
 _KNOWN = DESCRIBED | LEFT_OUT
 _SPELLING = {name.lower(): name for name in _KNOWN | NOT_YET}  # reading is case-insensitive

@@ -1,0 +1,39 @@
+table 'Show by'
+	lineageTag: 60000000-0000-4000-8000-000000000001
+
+	column 'Show by'
+		lineageTag: 60000000-0000-4000-8000-000000000002
+		summarizeBy: none
+		sourceColumn: [Value1]
+		sortByColumn: 'Show by Order'
+
+		relatedColumnDetails
+			groupByColumn: 'Show by Fields'
+
+	column 'Show by Fields'
+		isHidden
+		lineageTag: 60000000-0000-4000-8000-000000000003
+		summarizeBy: none
+		sourceColumn: [Value2]
+		sortByColumn: 'Show by Order'
+
+		extendedProperty ParameterMetadata =
+				{
+				  "version": 3,
+				  "kind": 2
+				}
+
+	column 'Show by Order'
+		isHidden
+		formatString: 0
+		lineageTag: 60000000-0000-4000-8000-000000000004
+		summarizeBy: sum
+		sourceColumn: [Value3]
+
+	partition 'Show by' = calculated
+		mode: import
+		source =
+				{
+				    ("Country", NAMEOF('Region'[Country]), 0),
+				    ("Street", NAMEOF('Customer''s home'[Street]), 1)
+				}

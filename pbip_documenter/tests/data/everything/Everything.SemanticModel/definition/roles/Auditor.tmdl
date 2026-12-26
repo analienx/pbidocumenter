@@ -1,0 +1,5 @@
+role Auditor
+	modelPermission: read
+
+	tablePermission 'Time view'
+		metadataPermission: none

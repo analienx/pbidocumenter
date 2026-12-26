@@ -1,0 +1,11 @@
+perspective Sales
+
+	perspectiveTable Orders
+
+		perspectiveMeasure Revenue
+
+		perspectiveColumn Amount
+
+	perspectiveTable Region
+
+		perspectiveHierarchy Place

@@ -1,0 +1,23 @@
+/// The server that all queries read from.
+expression Server = "sql.example.invalid" meta [IsParameterQuery=true, Type="Text", IsParameterQueryRequired=true]
+	lineageTag: 10000000-0000-4000-8000-000000000001
+
+	annotation PBI_ResultType = Text
+
+expression 'Raw orders' =
+		let
+		    Source = Sql.Database(Server, "shop"),
+		    Orders = Source{[Schema="dbo",Item="Orders"]}[Data]
+		in
+		    Orders
+	lineageTag: 10000000-0000-4000-8000-000000000002
+	queryGroup: 'Raw data'
+
+	annotation PBI_ResultType = Table
+
+/// Written by hand, one level less indented than Power BI does.
+expression 'By hand' =
+	let
+		Source = #table({"Key"}, {{1}})
+	in
+		Source

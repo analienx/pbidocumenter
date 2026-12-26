@@ -46,14 +46,14 @@ from pbip_documenter.docx_render.template import ASSETS
 _VERSION = re.compile(r"(\d+)\.(\d+)")
 _MAX_FILES, _MAX_BYTES = 200, 100 * 1024 * 1024
 _NO_ID = {"", "—", "(not found)"}
-GROUPS_VERSION = 2  # the rule below
+GROUPS_VERSION = 3  # of the rules in compute_groups
 # The release whose documents last changed for an unchanged source. A document from an older one is refreshed on the
 # next plain run. Raise it when figures, tables or wording change; never above the package version.
 OUTPUT_CHANGED_IN = (6, 2, 1)
 # The built-in template counts as this one value whatever its bytes, so that restyling it is a release change
 # (above) and not a changed setting. It is the hash the 6.0 to 6.1 documents recorded for it.
 _BUILT_IN_TEMPLATE = "890fe306e1be59aee3be73e44ff5c2d1c8994bbf65b7b5ce80f8dc59497bc616"
-_REVISED_GROUPS = ("data_sources",)  # what changed in GROUPS_VERSION 2: older values of these cannot be compared
+_REVISED = {"data_sources": 3, "roles": 3}  # GROUPS_VERSION in which a rule last changed: older values say nothing
 _CONNECTOR = re.compile(r"\b([A-Z][A-Za-z0-9]*\.[A-Z][A-Za-z0-9]*)\s*\(\s*(\"[^\"\n]*\")?")
 _TRANSFORMS = {"Table", "List", "Text", "Number", "Date", "DateTime", "DateTimeZone", "Duration", "Record", "Value",
                "Binary", "Json", "Csv", "Splitter", "Combiner", "Replacer", "Comparer", "Logical", "Time",
@@ -108,7 +108,12 @@ def compute_groups(summary: dict[str, Any]) -> dict[str, str]:
         "tables": _digest(sorted(str(t.get("name")) for t in tables)),
         "data_sources": _digest(sources),
         "connectivity": _digest(report.get("dataset_mode")),
-        "roles": _digest(model.get("roles") or []),
+        "roles": _digest([
+            [str(role.get("name")), role.get("model_permission"),
+             [[p.get("table"), " ".join(str(p.get("expression")).split())]
+              for p in role.get("table_permissions") or []],
+             [[h.get("table"), h.get("column")] for h in role.get("hidden_objects") or []]]
+            for role in model.get("roles") or []]),
     }
 
 
@@ -319,14 +324,18 @@ def _label(f: Field) -> str:
     return place.label or place.scope
 
 
-def inherit_from(prev: Previous, now: dict[str, str], extra_defaults: dict[str, tuple[str, ...]]) -> Inherit:
+def inherit_from(prev: Previous, now: dict[str, str], extra_defaults: dict[str, tuple[str, ...]],
+                 keep: Collection[str] = ()) -> Inherit:
+    """What the new version takes over. Groups in ``keep`` are compared even if their rule has changed."""
     found = regions(prev.doc)
     meta = prev.meta
     stored = (meta or {}).get("fields", {})
     old_groups = (meta or {}).get("groups", {})
-    if meta is not None and meta.get("groups_version") != GROUPS_VERSION:
-        # Only the rules that changed are dropped: every other group still reports a real change.
-        old_groups = {g: v for g, v in old_groups.items() if g not in _REVISED_GROUPS}
+    if meta is not None and (stored_version := meta.get("groups_version") or 1) < GROUPS_VERSION:
+        # Only the rules that changed are dropped: every other group still reports a real change. A list that was
+        # empty before 3 may only mean that the older file formats were not read then.
+        old_groups = {g: v for g, v in old_groups.items() if g in keep
+                      or (stored_version >= _REVISED.get(g, 0) and (stored_version >= 3 or v != _digest([])))}
     decisions: dict[str, Decision] = {}
     blocked: list[str] = []
     missing: list[str] = []
@@ -545,6 +554,9 @@ def make_plan(
                      and meta["config_sha256"] == config and not wanted_elsewhere)
     refresh = unchanged and meta is not None and _written_before_output_changed(meta)
     extra = {"doc.cmdb_id": tuple(re.escape(v) for v in (logical, "—", "(not found)") if v)}
+    # Documents before 6.3 said "all data" about a role that hides tables or columns: have the owner look at it.
+    roles = (summary.get("semantic_model") or {}).get("roles") or []
+    keep = ("roles",) if any(role.get("hidden_objects") for role in roles) else ()
     if refresh:
         # Nobody asked for this new version, so whatever stands in its way leaves the document as it is
         # instead of failing a run that has nothing else to do.
@@ -554,7 +566,7 @@ def make_plan(
             plan.held = "it is open in Word"
         else:
             try:
-                plan.inherit = inherit_from(chosen, groups, extra)
+                plan.inherit = inherit_from(chosen, groups, extra, keep)
                 plan.inherit.refresh = True
             except ContinuityError as error:
                 plan.held = error.message
@@ -563,7 +575,7 @@ def make_plan(
         plan.output = chosen.path
         return plan
     if plan.inherit is None:
-        plan.inherit = inherit_from(chosen, groups, extra)
+        plan.inherit = inherit_from(chosen, groups, extra, keep)
     plan.status = "continue"
     return plan
 

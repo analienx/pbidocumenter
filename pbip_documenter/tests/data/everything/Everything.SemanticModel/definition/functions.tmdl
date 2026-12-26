@@ -1,0 +1,9 @@
+/// Adds a margin to an amount.
+function 'Money.WithMargin' =
+		(amount: DOUBLE, margin: DOUBLE) =>
+		    amount * ( 1 + margin )
+	lineageTag: 10000000-0000-4000-8000-000000000003
+
+function Twice = ( x ) => x * 2
+
+function Half.Of = ( x ) => x / 2

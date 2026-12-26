@@ -1,0 +1,28 @@
+/// Shows any measure for another period.
+table 'Time view'
+	lineageTag: 50000000-0000-4000-8000-000000000001
+
+	calculationGroup
+		precedence: 10
+
+		/// The measure as it is.
+		calculationItem Now = SELECTEDMEASURE ()
+
+		calculationItem 'Last year' =
+			CALCULATE ( SELECTEDMEASURE (), SAMEPERIODLASTYEAR ( Orders[Ordered on] ) )
+
+			formatStringDefinition = SELECTEDMEASUREFORMATSTRING ()
+
+	column View
+		dataType: string
+		lineageTag: 50000000-0000-4000-8000-000000000002
+		summarizeBy: none
+		sourceColumn: Name
+		sortByColumn: Ordinal
+
+	column Ordinal
+		dataType: int64
+		isHidden
+		lineageTag: 50000000-0000-4000-8000-000000000003
+		summarizeBy: sum
+		sourceColumn: Ordinal

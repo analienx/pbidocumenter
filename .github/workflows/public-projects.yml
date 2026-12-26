@@ -32,7 +32,7 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
-      - run: python -m pip install .
+      - run: python -m pip install . jsonschema
       - run: dotnet build scripts/model_judge -c Release -o judge
       - run: python scripts/ci_public_projects.py check --part ${{ matrix.part }} --judge judge/model_judge.dll --out counts.json
       - uses: actions/upload-artifact@v7
