@@ -5,7 +5,7 @@ using Tom = Microsoft.AnalysisServices.Tabular;
 
 if (args.Contains("--schema"))
 {
-    Console.WriteLine(Tom.JsonSerializer.GenerateSchema<Tom.Database>());
+    Console.WriteLine(Tom.JsonSerializer.GenerateSchema<Tom.Model>());
     return;
 }
 var options = new Tom.SerializeOptions
