@@ -14,18 +14,18 @@ Handles incomplete projects gracefully. Never fabricates missing values.
 Supports both PBIP (legacy single report.json) and PBIR (per-page/per-visual files).
 """
 
-import contextlib
 import hashlib
 import json
 import os
 import re
 import sys
 import typing
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from pbip_documenter.analysis import tmdl
+from pbip_documenter.analysis import pbir, tmdl
 
 
 # ---------------------------------------------------------------------------
@@ -743,757 +743,271 @@ class PbipProject:
 
 
 class ReportExtractor:
-    """Extracts metadata from a .Report folder.
-
-    Transparently handles both:
-    - PBIR format: individual page.json + visual.json files per page/visual
-    - Legacy PBIP format: single monolithic definition/report.json with sections[]
-    """
+    """Extracts metadata from a .Report folder, in either of the two report formats (see analysis/pbir.py)."""
 
     def __init__(self: typing.Any, report_dir: Path, report_format: str = "pbir") -> None:
         self.report_dir = report_dir
         self.report_format = report_format
-        self.pbir: dict | None = None
-        self.report_json: dict | None = None
-        self.version_json: dict | None = None
-        self.pages_meta: dict | None = None
-        self.pages: list[dict] = []
         self.warnings: list[str] = []
+        self.unknown: Counter[str] = Counter()  # what is newer than this version, by its name in the format
 
-    def extract(self: typing.Any) -> typing.Any:
-        """Run full extraction, return structured dict."""
-        self.pbir = safe_read_json(self.report_dir / "definition.pbir")
-        defn = self.report_dir / "definition"
-        self.report_json = safe_read_json(defn / "report.json")
-        self.version_json = safe_read_json(defn / "version.json")
-        self.pages_meta = safe_read_json(defn / "pages" / "pages.json")
-
-        result: dict[typing.Any, typing.Any] = read_identity(self.report_dir)
+    def extract(self: typing.Any) -> dict[str, Any]:
+        source = pbir.read_report(self.report_dir)
+        report = source["report"]
+        result: dict[str, Any] = read_identity(self.report_dir)
         if not result:
             self.warnings.append(".platform file missing or unreadable")
+        result.update(self._connection())
+        self.warnings += source["problems"]
 
-        # Dataset reference
-        if self.pbir:
-            ds_ref = self.pbir.get("datasetReference", {})
-            by_path = ds_ref.get("byPath", {})
-            if by_path:
-                result["dataset_reference_path"] = by_path.get("path", UNKNOWN)
-                result["dataset_mode"] = "local"
-            by_conn = ds_ref.get("byConnection", {})
-            if by_conn:
-                result["dataset_mode"] = "live_connection"
-                result["dataset_connection"] = {
-                    "connection_type": by_conn.get("connectionType", UNKNOWN),
-                    "name": by_conn.get("name", UNKNOWN),
-                }
-                conn_str = by_conn.get("connectionString", "")
-                if conn_str:
-                    # Do not persist raw connection strings: PBIR may include
-                    # credentials, tokens or user identifiers. Only extract
-                    # the non-secret source/catalog details below.
-                    cat = re.search(r'Initial Catalog="?([^";]+)"?', conn_str, re.IGNORECASE)
-                    if cat:
-                        result["dataset_connection"]["catalog"] = cat.group(1)
-                    ds_match = re.search(r'Data Source="?([^";]+)"?', conn_str, re.IGNORECASE)
-                    if ds_match:
-                        result["dataset_connection"]["data_source"] = ds_match.group(1)
-                    smid = re.search(r'semanticmodelid=([^";]+)', conn_str, re.IGNORECASE)
-                    if smid:
-                        result["dataset_connection"]["semantic_model_id"] = smid.group(1)
-                pbi_db = by_conn.get("pbiModelDatabaseName")
-                if pbi_db:
-                    result["dataset_connection"]["pbi_model_database"] = pbi_db
-            if not by_path and not by_conn:
-                result["dataset_reference_path"] = UNKNOWN
-        else:
-            # Legacy: try to infer dataset reference from report.json
-            if self.report_json:
-                ds_ref = self.report_json.get("datasetReference", {})
-                if ds_ref:
-                    result["dataset_reference_path"] = ds_ref.get("byPath", {}).get("path", UNKNOWN)
-                    result["dataset_mode"] = "local"
-            self.warnings.append("definition.pbir missing — using legacy report.json for dataset ref")
+        themes = {ours: name for ours, theirs in (("base_theme", "baseTheme"), ("custom_theme", "customTheme"))
+                  if (name := pbir.at(report, "themeCollection", theirs, "name"))}
+        result["themes"] = themes
+        result["report_filters"] = self._filters(report)
+        result["settings"] = report.get("settings") or {}
+        result["resource_packages"] = [
+            {"name": package.get("name"), "type": package.get("type"),
+             "items": [{"name": i.get("name"), "type": i.get("type")} for i in pbir.items(package, "items")]}
+            for package in pbir.items(report, "resourcePackages")]
+        if report.get("publicCustomVisuals"):
+            result["public_custom_visuals"] = report["publicCustomVisuals"]
+        if source["version"]:
+            result["definition_version"] = source["version"]
 
-        # Report settings
-        if self.report_json:
-            result["themes"] = self._extract_themes()
-            result["report_filters"] = self._extract_report_filters()
-            result["settings"] = self.report_json.get("settings", {})
-            result["resource_packages"] = self._extract_resource_packages()
-            # Custom visuals
-            pcv = self.report_json.get("publicCustomVisuals", [])
-            if pcv:
-                result["public_custom_visuals"] = pcv
-        else:
-            self.warnings.append("report.json missing or unreadable")
-
-        # Version
-        if self.version_json:
-            result["definition_version"] = self.version_json.get("version", UNKNOWN)
-
-        # Pages — route by format
-        if self.report_format == "legacy" and self.report_json and "sections" in self.report_json:
-            self._extract_pages_legacy(self.report_json)
-        else:
-            self._extract_pages_pbir(defn / "pages")
-
-        # Pages metadata (page order) from pages.json if available
-        if self.pages_meta:
-            result["page_order"] = self.pages_meta.get("pageOrder", [])
-            result["active_page"] = self.pages_meta.get("activePageName", UNKNOWN)
-        result["pages"] = self.pages
-        result["total_pages"] = len(self.pages)
-        result["total_visuals"] = sum(len(p.get("visuals", [])) for p in self.pages)
-
-        result["bookmarks"] = self._extract_bookmarks(defn / "bookmarks")
-        result["dax_queries"] = self._extract_dax_queries(self.report_dir / "DAXQueries")
+        pages = [self._page(entry) for entry in source["pages"]]
+        result["pages"] = pages
+        result["page_order"] = [page["id"] for page in pages]
+        if source["active_page"]:
+            result["active_page"] = source["active_page"]
+        result["total_pages"] = len(pages)
+        result["total_visuals"] = sum(page["visual_count"] for page in pages)
+        result["bookmarks"] = [self._bookmark(entry) for entry in source["bookmarks"]]
+        self._cross_reference_bookmarks(result["bookmarks"], pages)
+        result["report_measures"] = [
+            {"table": entity.get("name"), **_measure(measure), "is_hidden": bool(measure.get("hidden"))}
+            for entity in source["entities"] for measure in pbir.items(entity, "measures")]
+        result["used_fields"] = sorted(set(pbir.references(source["raw"])))
+        result["used_hierarchies"] = sorted(set(pbir.hierarchies(source["raw"])))
+        result["unknown_items"] = dict(sorted(self.unknown.items()))
+        if self.unknown:
+            self.warnings.append("The report also has items that this version does not describe: " + ", ".join(
+                f"{name} ({count})" for name, count in result["unknown_items"].items()))
         result["warnings"] = self.warnings
         result["_report_format"] = self.report_format
-
-        # Cross-reference: which visuals trigger which bookmarks
-        self._cross_reference_bookmarks(result["bookmarks"], result.get("pages", []))
-
         return result
 
-    def _cross_reference_bookmarks(self: typing.Any, bookmarks: list, pages: list) -> typing.Any:
-        """Add triggered_by to each bookmark based on visual actions."""
-        if not bookmarks:
-            return
-        bm_map = {bm["id"]: bm for bm in bookmarks}
-        for page in pages:
-            page_id = page.get("id", "")
-            page_name = page.get("display_name", "")
-            for visual in page.get("visuals", []):
-                action = visual.get("action")
-                if not action:
-                    continue
-                if action.get("type") == "Bookmark":
-                    bm_id = action.get("target_bookmark_id", "")
-                    if bm_id and bm_id in bm_map:
-                        trigger: dict[typing.Any, typing.Any] = {
-                            "visual_id": visual.get("id", ""),
-                            "visual_type": visual.get("visual_type", ""),
-                            "page_id": page_id,
-                            "page_name": page_name,
-                        }
-                        if visual.get("button_text"):
-                            trigger["button_text"] = visual["button_text"]
-                        if "triggered_by" not in bm_map[bm_id]:
-                            bm_map[bm_id]["triggered_by"] = []
-                        bm_map[bm_id]["triggered_by"].append(trigger)
+    def _connection(self: typing.Any) -> dict[str, Any]:
+        """Which semantic model the report uses."""
+        settings = safe_read_json(self.report_dir / "definition.pbir")
+        if not isinstance(settings, dict):
+            self.warnings.append("definition.pbir missing or unreadable: the report's semantic model is not known")
+            return {}
+        path = pbir.at(settings, "datasetReference", "byPath", "path")
+        remote = pbir.at(settings, "datasetReference", "byConnection")
+        if not remote:
+            return {"dataset_reference_path": path, "dataset_mode": "local"} if path else {
+                "dataset_reference_path": UNKNOWN}
+        connection = {"connection_type": remote.get("connectionType", UNKNOWN), "name": remote.get("name", UNKNOWN)}
+        # The connection string itself may hold credentials, tokens or a user's name: take only what is no secret.
+        text = str(remote.get("connectionString") or "")
+        for key, pattern in (("catalog", r'Initial Catalog="?([^";]+)"?'), ("data_source", r'Data Source="?([^";]+)"?'),
+                             ("semantic_model_id", r'semanticmodelid=([^";]+)')):
+            if found := re.search(pattern, text, re.IGNORECASE):
+                connection[key] = found.group(1)
+        if remote.get("pbiModelDatabaseName"):
+            connection["pbi_model_database"] = remote["pbiModelDatabaseName"]
+        return {"dataset_mode": "live_connection", "dataset_connection": connection}
 
-    # ── PBIR format: per-page folders ──────────────────────────────────────
-
-    def _extract_pages_pbir(self: typing.Any, pages_dir: Path) -> typing.Any:
-        """Extract pages from PBIR-style per-folder structure."""
-        if not pages_dir.is_dir():
-            self.warnings.append("pages directory not found")
-            return
-        page_order: list[typing.Any] = []
-        if self.pages_meta:
-            page_order = self.pages_meta.get("pageOrder", [])
-        page_folders = [d for d in pages_dir.iterdir() if d.is_dir()]
-        order_map = {pid: idx for idx, pid in enumerate(page_order)}
-        page_folders.sort(key=lambda d: order_map.get(d.name, 999))
-
-        for pf in page_folders:
-            page_json = safe_read_json(pf / "page.json")
-            if not isinstance(page_json, dict) or not page_json:
-                self.warnings.append(f"ERROR: Could not read page.json in {pf.name}")
-                continue
-            page: dict[typing.Any, typing.Any] = {
-                "id": page_json.get("name", pf.name),
-                "display_name": page_json.get("displayName", UNKNOWN),
-                "type": page_json.get("type", "Standard"),
-                "display_option": page_json.get("displayOption", UNKNOWN),
-                "width": page_json.get("width"),
-                "height": page_json.get("height"),
-            }
-            fc = page_json.get("filterConfig", {})
-            filters = fc.get("filters", [])
-            if filters:
-                page["filters"] = self._summarize_filters(filters)
-            pb = page_json.get("pageBinding", {})
-            if pb:
-                page["page_binding_type"] = pb.get("type", UNKNOWN)
-            page["visuals"] = self._extract_visuals_pbir(pf / "visuals")
-            page["visual_count"] = len(page["visuals"])
-            type_counts: dict[typing.Any, typing.Any] = {}
-            for v in page["visuals"]:
-                vt = v.get("visual_type", "unknown")
-                type_counts[vt] = type_counts.get(vt, 0) + 1
-            page["visual_type_summary"] = type_counts
-            vi_raw = page_json.get("visualInteractions", [])
-            if vi_raw:
-                page["visual_interactions"] = vi_raw
-                vi_types: dict[typing.Any, typing.Any] = {}
-                for vi in vi_raw:
-                    vt = vi.get("type", "unknown")
-                    vi_types[vt] = vi_types.get(vt, 0) + 1
-                page["visual_interaction_summary"] = vi_types
-            self.pages.append(page)
-
-    def _extract_visual_link(self: typing.Any, vis: dict) -> typing.Any:
-        """Extract visual link / action from visualContainerObjects.visualLink."""
-        vco = vis.get("visualContainerObjects", {})
-        vlinks = vco.get("visualLink", [])
-        if not vlinks:
-            return None
-        vl = vlinks[0]
-        props = vl.get("properties", {})
-
-        # Check if show is true
-        show_val = ""
-        with contextlib.suppress(Exception):
-            show_val = props.get("show", {}).get("expr", {}).get("Literal", {}).get("Value", "")
-        if show_val.strip("'\"") != "true":
-            return None
-
-        action: dict[typing.Any, typing.Any] = {}
-
-        # Action type
-        try:
-            action["type"] = props.get("type", {}).get("expr", {}).get("Literal", {}).get("Value", "").strip("'\"")
-        except Exception:
-            action["type"] = ""
-        if not action["type"]:
-            return None
-
-        # Tooltip
-        try:
-            tooltip = props.get("tooltip", {}).get("expr", {}).get("Literal", {}).get("Value", "")
-            if tooltip:
-                action["tooltip"] = tooltip.strip("'\"")
-        except Exception:
-            pass
-
-        # PageNavigation target
-        if action["type"] == "PageNavigation":
+    def _field(self: typing.Any, node: Any) -> dict[str, Any]:
+        """A field in words, with the table and column or measure that it shows."""
+        found = list(dict.fromkeys(pbir.references(node)))
+        kind = next(iter(node), "") if isinstance(node, dict) else ""
+        result: dict[str, Any] = {"references": found}
+        if kind:
+            result["field_type"] = kind.lower()
             try:
-                nav = (
-                    props.get("navigationSection", {}).get("expr", {}).get("Literal", {}).get("Value", "").strip("'\"")
-                )
-                if nav:
-                    action["target_page_id"] = nav
-            except Exception:
-                pass
+                result["label"] = pbir.label(node)
+            except pbir.NoWords as error:
+                self.unknown[f"field {error}"] += 1
+        if found:
+            result["entity"], result["property"] = found[0]
+        elif own := next(pbir.hierarchies(node), None):
+            result["entity"], result["property"] = own
+        elif result.get("label"):
+            result["property"] = result["label"]  # a visual calculation belongs to no table
+        return result
 
-        # Bookmark target
-        if action["type"] == "Bookmark":
-            try:
-                bm = props.get("bookmarks", {}).get("expr", {}).get("Literal", {}).get("Value", "").strip("'\"")
-                if bm:
-                    action["target_bookmark_id"] = bm
-            except Exception:
-                pass
+    def _filters(self: typing.Any, holder: dict[str, Any]) -> list[dict[str, Any]]:
+        filters = []
+        for item in pbir.items(holder, "filterConfig", "filters"):
+            entry = {"type": item.get("type", UNKNOWN), **self._field(item.get("field"))}
+            for ours, theirs in (("display_name", "displayName"), ("how_created", "howCreated"),
+                                 ("hidden", "isHiddenInViewMode"), ("locked", "isLockedInViewMode")):
+                if item.get(theirs):
+                    entry[ours] = item[theirs]
+            if item.get("filter"):
+                try:
+                    entry["condition"] = pbir.condition(item)
+                except pbir.NoWords as error:
+                    entry["condition"], entry["condition_unknown"] = "has a condition that is not described here", True
+                    self.unknown[f"filter {error}"] += 1
+            filters.append(entry)
+        return filters
 
-        # DataFunction
-        if action["type"] == "DataFunction":
-            try:
-                df_meta = props.get("dataFunction", {}).get("metadata", {}).get("dataFunction", {})
-                action["function_name"] = df_meta.get("name", "")
-                action["auto_refresh"] = df_meta.get("autoRefresh", False)
-                params: list[typing.Any] = []
-                for p in df_meta.get("parameters", []):
-                    param: dict[typing.Any, typing.Any] = {
-                        "name": p.get("name", ""),
-                        "data_type": p.get("dataType", ""),
-                        "is_optional": p.get("isOptional", False),
-                    }
-                    # Extract value binding (Measure/Column/Literal)
-                    val_expr = p.get("value", {}).get("expr", {})
-                    if "Measure" in val_expr:
-                        m = val_expr["Measure"]
-                        src = m.get("Expression", {}).get("SourceRef", {}).get("Entity", "")
-                        prop = m.get("Property", "")
-                        param["value"] = f"Measure: {src}.{prop}" if src and prop else "Measure"
-                    elif "Column" in val_expr:
-                        c = val_expr["Column"]
-                        src = c.get("Expression", {}).get("SourceRef", {}).get("Entity", "")
-                        prop = c.get("Property", "")
-                        param["value"] = f"Column: {src}.{prop}" if src and prop else "Column"
-                    elif "Literal" in val_expr:
-                        param["value"] = val_expr["Literal"].get("Value", "")
-                    else:
-                        param["value"] = ""
-                    params.append(param)
-                if params:
-                    action["parameters"] = params
-            except Exception:
-                pass
+    def _page(self: typing.Any, entry: dict[str, Any]) -> dict[str, Any]:
+        raw = entry["page"]
+        by_name = {visual.get("name"): visual for visual in entry["visuals"]}
 
-        return action
+        def groups_of(visual: dict[str, Any]) -> list[dict[str, Any]]:
+            """The groups it is in, from the inside out."""
+            chain: list[dict[str, Any]] = []
+            while (parent := by_name.get(visual.get("parentGroupName"))) and parent not in chain:
+                chain.append(parent)
+                visual = parent
+            return chain
 
-    def _extract_button_text(self: typing.Any, vis: dict) -> typing.Any:
-        """Extract button text label from visual.objects.text[]."""
-        try:
-            text_objs = vis.get("objects", {}).get("text", [])
-            for to in text_objs:
-                txt = to.get("properties", {}).get("text", {}).get("expr", {}).get("Literal", {}).get("Value", "")
-                if txt:
-                    return txt.strip("'\"")
-        except Exception:
-            pass
-        return ""
-
-    def _extract_visuals_pbir(self: typing.Any, visuals_dir: Path) -> typing.Any:
-        """Extract visuals from PBIR-style per-folder structure."""
-        visuals: list[typing.Any] = []
-        if not visuals_dir.is_dir():
-            return visuals
-        for vf in sorted(visuals_dir.iterdir()):
-            if not vf.is_dir():
-                continue
-            vj = safe_read_json(vf / "visual.json")
-            if not isinstance(vj, dict) or not vj:
-                self.warnings.append(
-                    f"ERROR: Invalid or missing PBIR visual definition: {(vf / 'visual.json').relative_to(self.report_dir)}"
-                )
-                continue
-            vis = vj.get("visual", {})
-            visual: dict[typing.Any, typing.Any] = {
-                "id": vj.get("name", vf.name),
-                "visual_type": vis.get("visualType", UNKNOWN),
-            }
-            pos = vj.get("position", {})
-            if pos:
-                visual["position"] = {
-                    "x": pos.get("x"),
-                    "y": pos.get("y"),
-                    "width": pos.get("width"),
-                    "height": pos.get("height"),
-                }
-            query = vis.get("query", {})
-            qs = query.get("queryState", {})
-            fields_used: list[typing.Any] = []
-            for role_name, role_data in qs.items():
-                projections = role_data.get("projections", [])
-                for proj in projections:
-                    field = proj.get("field", {})
-                    qref = proj.get("queryRef", "")
-                    field_info: dict[typing.Any, typing.Any] = {
-                        "role": role_name,
-                        "query_ref": qref,
-                        "native_ref": proj.get("nativeQueryRef", ""),
-                    }
-                    for ftype in ("Column", "Measure"):
-                        if ftype in field:
-                            expr = field[ftype].get("Expression", {})
-                            src = expr.get("SourceRef", {})
-                            field_info["entity"] = src.get("Entity", UNKNOWN)
-                            field_info["property"] = field[ftype].get("Property", UNKNOWN)
-                            field_info["field_type"] = ftype.lower()
-                            break
-                    fields_used.append(field_info)
-            if fields_used:
-                visual["fields"] = fields_used
-            if (vis.get("visualType") or "").lower() in ("slicer", "advancedslicervisual", "listslicer"):
-                mode_val = ""
-                with contextlib.suppress(Exception):
-                    mode_val = (
-                        vis.get("objects", {})
-                        .get("data", [{}])[0]
-                        .get("properties", {})
-                        .get("mode", {})
-                        .get("expr", {})
-                        .get("Literal", {})
-                        .get("Value", "")
-                    )
-                visual["slicer_mode"] = mode_val.strip("'\"") if mode_val else "List"
-            vfc = vj.get("filterConfig", {})
-            vfilters = vfc.get("filters", [])
-            if vfilters:
-                visual["filters"] = self._summarize_filters(vfilters)
-            # Extract visual link / action
-            action = self._extract_visual_link(vis)
-            if action:
-                visual["action"] = action
-            # Extract button text for action buttons
-            if (vis.get("visualType") or "").lower() in ("actionbutton", "button"):
-                btn_text = self._extract_button_text(vis)
-                if btn_text:
-                    visual["button_text"] = btn_text
-            visuals.append(visual)
-            # Recurse into group children so bookmark targets can resolve their real IDs
-            if visual.get("visual_type") == "group":
-                for child in vis.get("children", []):
-                    cid = child.get("name", "")
-                    if not cid:
-                        continue
-                    child_vis: dict[typing.Any, typing.Any] = {
-                        "id": cid,
-                        "visual_type": child.get("visualType", UNKNOWN),
-                    }
-                    if (child.get("visualType") or "").lower() in ("actionbutton", "button"):
-                        btn_text = self._extract_button_text(child)
-                        if btn_text:
-                            child_vis["button_text"] = btn_text
-                    visuals.append(child_vis)
-        return visuals
-
-    # ── Legacy format: monolithic report.json with sections[] ──────────────
-
-    def _extract_pages_legacy(self: typing.Any, report_json: dict) -> typing.Any:
-        """Extract pages and visuals from old-style monolithic report.json.
-
-        In the legacy format all pages live in report_json["sections"] and
-        each page's visuals are in section["visualContainers"].  The visual
-        type and query bindings are serialised as JSON-inside-JSON strings
-        in the "config" and "query" fields of each visualContainer.
-        """
-        sections = report_json.get("sections", [])
-        for sec in sections:
-            page: dict[typing.Any, typing.Any] = {
-                "id": sec.get("name", UNKNOWN),
-                "display_name": sec.get("displayName", UNKNOWN),
-                "type": sec.get("displayOption", "Standard"),
-                "display_option": sec.get("displayOption", UNKNOWN),
-                "width": sec.get("width"),
-                "height": sec.get("height"),
-            }
-
-            # Page-level filters — stored as JSON string in "filters" field
-            raw_filters = sec.get("filters", "[]")
-            try:
-                filter_list = json.loads(raw_filters) if isinstance(raw_filters, str) else raw_filters
-                if filter_list:
-                    page["filters"] = self._summarize_filters_legacy(filter_list)
-            except Exception:
-                pass
-
-            visuals: list[typing.Any] = []
-            for vc in sec.get("visualContainers", []):
-                visual = self._parse_legacy_visual_container(vc)
-                if visual:
-                    visuals.append(visual)
-
-            page["visuals"] = visuals
-            page["visual_count"] = len(visuals)
-            type_counts: dict[typing.Any, typing.Any] = {}
-            for v in visuals:
-                vt = v.get("visual_type", "unknown")
-                type_counts[vt] = type_counts.get(vt, 0) + 1
-            page["visual_type_summary"] = type_counts
-
-            # Visual interactions (stored at section level in legacy)
-            raw_vi = sec.get("visualInteractions", "[]")
-            try:
-                vi_list = json.loads(raw_vi) if isinstance(raw_vi, str) else raw_vi
-                if vi_list:
-                    page["visual_interactions"] = vi_list
-                    vi_types: dict[typing.Any, typing.Any] = {}
-                    for vi in vi_list:
-                        vt = vi.get("type", "unknown")
-                        vi_types[vt] = vi_types.get(vt, 0) + 1
-                    page["visual_interaction_summary"] = vi_types
-            except Exception:
-                pass
-
-            self.pages.append(page)
-
-    def _parse_legacy_visual_container(self: typing.Any, vc: dict) -> typing.Any:
-        """Parse one visualContainer from legacy report.json.
-
-        The config, query, and dataTransforms fields are JSON-encoded strings.
-        """
-        # Config: contains visualType, name, etc.
-        config_raw = vc.get("config", "{}")
-        try:
-            config = json.loads(config_raw) if isinstance(config_raw, str) else config_raw
-        except Exception:
-            config = {}
-
-        visual_type = UNKNOWN
-        visual_id = UNKNOWN
-
-        # Type lives at config.singleVisual.visualType
-        sv = config.get("singleVisual", {})
-        if sv:
-            visual_type = sv.get("visualType", UNKNOWN)
-        visual_id = config.get("name", vc.get("id", UNKNOWN))
-
-        visual: dict[typing.Any, typing.Any] = {
-            "id": visual_id,
-            "visual_type": visual_type,
-            "position": {
-                "x": vc.get("x"),
-                "y": vc.get("y"),
-                "width": vc.get("width"),
-                "height": vc.get("height"),
-            },
+        binding = str(pbir.at(raw, "pageBinding", "type") or "Default")
+        page: dict[str, Any] = {
+            "id": raw.get("name"),
+            "display_name": raw.get("displayName") or UNKNOWN,
+            "type": raw.get("type") or (binding if binding != "Default" else "Standard"),
+            "display_option": raw.get("displayOption") or UNKNOWN,
+            "width": raw.get("width"),
+            "height": raw.get("height"),
         }
+        if filters := self._filters(raw):
+            page["filters"] = filters
+        if binding != "Default":
+            page["page_binding_type"] = binding
+            page["binding_fields"] = [field["label"] for parameter in pbir.items(raw, "pageBinding", "parameters")
+                                      if "label" in (field := self._field(parameter.get("fieldExpr")))]
+        if raw.get("visibility") == "HiddenInViewMode":
+            page["is_hidden"] = True
+        if entry["mobile"]:
+            page["mobile_visuals"] = entry["mobile"]
+        page["groups"] = [
+            {"id": v.get("name"), "name": pbir.at(v, "visualGroup", "displayName"),
+             "is_hidden": any(g.get("isHidden") for g in (v, *groups_of(v)))}
+            for v in entry["visuals"] if v.get("visualGroup")]
+        visuals = [self._visual(v, groups_of(v)) for v in entry["visuals"] if not v.get("visualGroup")]
+        page["visuals"] = visuals
+        page["visual_count"] = len(visuals)
+        page["visual_type_summary"] = dict(Counter(v["visual_type"] for v in visuals))
+        if interactions := pbir.items(raw, "visualInteractions"):
+            page["visual_interactions"] = interactions
+            page["visual_interaction_summary"] = dict(Counter(i.get("type", "unknown") for i in interactions))
+        return page
 
-        # Query bindings — in "query" field as JSON string
-        query_raw = vc.get("query", "{}")
-        try:
-            query_obj = json.loads(query_raw) if isinstance(query_raw, str) else query_raw
-        except Exception:
-            query_obj = {}
+    def _visual(self: typing.Any, raw: dict[str, Any], groups: list[dict[str, Any]]) -> dict[str, Any]:
+        inside = _dict(raw.get("visual"))
+        kind = inside.get("visualType") or UNKNOWN
+        visual: dict[str, Any] = {"id": raw.get("name"), "visual_type": kind}
+        if place := _dict(raw.get("position")):  # inside a group it counts from the group's corner
+            visual["position"] = {
+                **{axis: (place.get(axis) or 0) + sum(pbir.at(g, "position", axis) or 0 for g in groups)
+                   for axis in ("x", "y")},
+                "width": place.get("width"), "height": place.get("height")}
+        if any(v.get("isHidden") for v in (raw, *groups)):
+            visual["is_hidden"] = True
+        if groups:
+            visual["group"] = pbir.at(groups[0], "visualGroup", "displayName") or groups[0].get("name")
+        text, changes = pbir.title(raw)
+        if text:
+            visual["title"] = text
+            visual["title_from_field"] = changes
 
-        fields_used: list[typing.Any] = []
-        qs = query_obj.get("Commands", [])
-        # Also try the queryState path used by some legacy versions
-        for cmd in qs:
-            query_state = cmd.get("SemanticQueryDataShapeCommand", {}).get("Query", {}).get("Select", [])
-            for sel in query_state:
-                prop = UNKNOWN
-                entity = UNKNOWN
-                role = sel.get("Name", "")
-                if "Column" in sel:
-                    col = sel["Column"]
-                    prop = col.get("Property", UNKNOWN)
-                    entity = col.get("Expression", {}).get("SourceRef", {}).get("Entity", UNKNOWN)
-                    field_type = "column"
-                elif "Measure" in sel:
-                    meas = sel["Measure"]
-                    prop = meas.get("Property", UNKNOWN)
-                    entity = meas.get("Expression", {}).get("SourceRef", {}).get("Entity", UNKNOWN)
-                    field_type = "measure"
-                else:
-                    continue
-                fields_used.append(
-                    {
-                        "role": role,
-                        "entity": entity,
-                        "property": prop,
-                        "field_type": field_type,
-                        "query_ref": f"{entity}.{prop}",
-                    }
-                )
-        if fields_used:
-            visual["fields"] = fields_used
+        fields, calculations = [], []
+        for role, state in _dict(pbir.at(inside, "query", "queryState")).items():
+            for shown in pbir.items(state, "projections"):
+                field = {"role": role, "query_ref": shown.get("queryRef", ""),
+                         "native_ref": shown.get("nativeQueryRef", ""), **self._field(shown.get("field"))}
+                field.setdefault("label", field["query_ref"])
+                for ours, theirs in (("display_name", "displayName"), ("hidden", "hidden")):
+                    if shown.get(theirs):
+                        field[ours] = shown[theirs]
+                fields.append(field)
+                own = pbir.at(shown, "field", "NativeVisualCalculation") or pbir.at(shown, "field", "NativeMeasure")
+                if own:
+                    calculations.append({"name": field["label"], "expression": _text(own.get("Expression"))})
+        if fields:
+            visual["fields"] = fields
+        if calculations:
+            visual["calculations"] = calculations
+        if order := [f"{field['label']}, {str(item.get('direction') or 'Ascending').lower()}"
+                     for item in pbir.items(inside, "query", "sortDefinition", "sort")
+                     if "label" in (field := self._field(item.get("field")))]:
+            visual["sort"] = order
 
-        if (visual_type or "").lower() in ("slicer", "advancedslicervisual", "listslicer"):
-            mode_val = ""
-            with contextlib.suppress(Exception):
-                mode_val = (
-                    sv.get("objects", {})
-                    .get("data", [{}])[0]
-                    .get("properties", {})
-                    .get("mode", {})
-                    .get("expr", {})
-                    .get("Literal", {})
-                    .get("Value", "")
-                )
-            visual["slicer_mode"] = mode_val.strip("'\"") if mode_val else "List"
-
-        # Visual-level filters
-        vf_raw = vc.get("filters", "[]")
-        try:
-            vf_list = json.loads(vf_raw) if isinstance(vf_raw, str) else vf_raw
-            if vf_list:
-                visual["filters"] = self._summarize_filters_legacy(vf_list)
-        except Exception:
-            pass
-
-        # Visual link / action from config
-        try:
-            vlinks = sv.get("visualContainerObjects", {}).get("visualLink", [])
-            if vlinks:
-                vl = vlinks[0]
-                props = vl.get("properties", {})
-                show_val = props.get("show", {}).get("expr", {}).get("Literal", {}).get("Value", "")
-                if show_val.strip("'\"") == "true":
-                    action: dict[typing.Any, typing.Any] = {
-                        "type": props.get("type", {}).get("expr", {}).get("Literal", {}).get("Value", "").strip("'\"")
-                    }
-                    if action["type"] == "PageNavigation":
-                        nav = (
-                            props.get("navigationSection", {})
-                            .get("expr", {})
-                            .get("Literal", {})
-                            .get("Value", "")
-                            .strip("'\"")
-                        )
-                        if nav:
-                            action["target_page_id"] = nav
-                    elif action["type"] == "Bookmark":
-                        bm = props.get("bookmarks", {}).get("expr", {}).get("Literal", {}).get("Value", "").strip("'\"")
-                        if bm:
-                            action["target_bookmark_id"] = bm
-                    elif action["type"] == "DataFunction":
-                        df_meta = props.get("dataFunction", {}).get("metadata", {}).get("dataFunction", {})
-                        action["function_name"] = df_meta.get("name", "")
-                        action["auto_refresh"] = df_meta.get("autoRefresh", False)
-                        params: list[typing.Any] = []
-                        for p in df_meta.get("parameters", []):
-                            param: dict[typing.Any, typing.Any] = {
-                                "name": p.get("name", ""),
-                                "data_type": p.get("dataType", ""),
-                                "is_optional": p.get("isOptional", False),
-                            }
-                            val_expr = p.get("value", {}).get("expr", {})
-                            if "Measure" in val_expr:
-                                m = val_expr["Measure"]
-                                src = m.get("Expression", {}).get("SourceRef", {}).get("Entity", "")
-                                prop = m.get("Property", "")
-                                param["value"] = f"Measure: {src}.{prop}" if src and prop else "Measure"
-                            elif "Column" in val_expr:
-                                c = val_expr["Column"]
-                                src = c.get("Expression", {}).get("SourceRef", {}).get("Entity", "")
-                                prop = c.get("Property", "")
-                                param["value"] = f"Column: {src}.{prop}" if src and prop else "Column"
-                            elif "Literal" in val_expr:
-                                param["value"] = val_expr["Literal"].get("Value", "")
-                            else:
-                                param["value"] = ""
-                            params.append(param)
-                        if params:
-                            action["parameters"] = params
-                    if action.get("type"):
-                        visual["action"] = action
-        except Exception:
-            pass
-
-        # Button text from config
-        try:
-            text_objs = sv.get("objects", {}).get("text", [])
-            for to in text_objs:
-                txt = to.get("properties", {}).get("text", {}).get("expr", {}).get("Literal", {}).get("Value", "")
-                if txt:
-                    visual["button_text"] = txt.strip("'\"")
-                    break
-        except Exception:
-            pass
-
+        objects, frame = inside.get("objects"), inside.get("visualContainerObjects")
+        if kind.lower() in ("slicer", "advancedslicervisual", "listslicer"):
+            visual["slicer_mode"] = pbir.setting(pbir.properties(objects, "data"), "mode") or "List"
+        if group := pbir.at(inside, "syncGroup", "groupName"):
+            visual["sync_group"] = group
+        if alt := pbir.setting(pbir.properties(frame, "general"), "altText"):
+            visual["alt_text"] = alt
+        if filters := self._filters(raw):
+            visual["filters"] = filters
+        if action := self._action(pbir.properties(frame, "visualLink")):
+            visual["action"] = action
+        if kind.lower() in ("actionbutton", "button"):
+            if caption := next(filter(None, (pbir.setting(_dict(card.get("properties")), "text")
+                                             for card in pbir.items(objects, "text"))), None):
+                visual["button_text"] = caption
         return visual
 
-    def _summarize_filters_legacy(self: typing.Any, filters: list) -> typing.Any:
-        """Summarise filters from legacy JSON-in-JSON format."""
-        summaries: list[typing.Any] = []
-        for f in filters:
-            # Legacy filters have "expression" as a nested object
-            expr = f.get("expression", {})
-            s: dict[typing.Any, typing.Any] = {"type": f.get("howCreated", f.get("type", UNKNOWN))}
-            for ftype in ("Column", "Measure"):
-                if ftype in expr:
-                    src = expr[ftype].get("Expression", {}).get("SourceRef", {})
-                    s["entity"] = src.get("Entity", UNKNOWN)
-                    s["property"] = expr[ftype].get("Property", UNKNOWN)
-                    s["field_type"] = ftype.lower()
-                    break
-            summaries.append(s)
-        return summaries
+    def _action(self: typing.Any, link: dict[str, Any]) -> dict[str, Any] | None:
+        """What happens on a click."""
+        kind = pbir.setting(link, "type")
+        if pbir.setting(link, "show") != "true" or not kind:
+            return None
+        action: dict[str, Any] = {"type": kind}
+        for ours, theirs, only in (
+            ("tooltip", "tooltip", ""), ("target_page_id", "navigationSection", "PageNavigation"),
+            ("target_page_id", "drillthroughSection", "Drillthrough"),
+            ("target_bookmark_id", "bookmark", "Bookmark"), ("web_url", "webUrl", "WebUrl"),
+        ):
+            if only in ("", kind) and (value := pbir.setting(link, theirs)):
+                action[ours] = value
+        called = _dict(pbir.at(link, "dataFunction", "metadata", "dataFunction"))
+        if kind == "DataFunction" and called:
+            action["function_name"] = called.get("name", "")
+            action["auto_refresh"] = called.get("autoRefresh", False)
+            action["parameters"] = []
+            for parameter in pbir.items(called, "parameters"):
+                value = pbir.at(parameter, "value", "expr")
+                fixed = pbir.at(value, "Literal", "Value")
+                action["parameters"].append({
+                    "name": parameter.get("name", ""), "data_type": parameter.get("dataType", ""),
+                    "is_optional": parameter.get("isOptional", False),
+                    "value": str(fixed) if fixed is not None else self._field(value).get("label", "")})
+        return action
 
-    # ── Shared helpers ──────────────────────────────────────────────────────
+    def _bookmark(self: typing.Any, entry: dict[str, Any]) -> dict[str, Any]:
+        raw, group = entry["bookmark"], entry["group"]
+        bookmark: dict[str, Any] = {"id": raw.get("name"), "display_name": raw.get("displayName") or UNKNOWN}
+        if targets := pbir.at(raw, "options", "targetVisualNames"):
+            bookmark["target_visuals"] = targets
+        if section := pbir.at(raw, "explorationState", "activeSection"):
+            bookmark["active_section"] = section
+        if tables := {table for table, _ in pbir.references(pbir.at(raw, "explorationState", "filters"))}:
+            bookmark["filter_entities"] = sorted(tables)
+        if group:
+            bookmark["group"] = group.get("displayName") or group.get("name")
+            bookmark["parent_group_id"] = group.get("name") or group.get("displayName")
+        return bookmark
 
-    def _summarize_filters(self: typing.Any, filters: list) -> typing.Any:
-        """Summarise filters from PBIR format."""
-        summaries: list[typing.Any] = []
-        for f in filters:
-            s: dict[typing.Any, typing.Any] = {"type": f.get("type", UNKNOWN)}
-            field = f.get("field", {})
-            for ftype in ("Column", "Measure"):
-                if ftype in field:
-                    expr = field[ftype].get("Expression", {})
-                    src = expr.get("SourceRef", {})
-                    s["entity"] = src.get("Entity", UNKNOWN)
-                    s["property"] = field[ftype].get("Property", UNKNOWN)
-                    s["field_type"] = ftype.lower()
-                    break
-            if f.get("howCreated"):
-                s["how_created"] = f["howCreated"]
-            if f.get("isHiddenInViewMode"):
-                s["hidden"] = True
-            summaries.append(s)
-        return summaries
-
-    def _extract_bookmarks(self: typing.Any, bookmarks_dir: Path) -> typing.Any:
-        bookmarks: list[typing.Any] = []
-        if not bookmarks_dir.is_dir():
-            return bookmarks
-        meta = safe_read_json(bookmarks_dir / "bookmarks.json")
-
-        # Build group lookup from metadata
-        group_map: dict[typing.Any, typing.Any] = {}  # bookmark_id -> group_name
-        child_to_parent: dict[typing.Any, typing.Any] = {}  # child_id -> parent_id
-
-        if meta:
-            for group in meta.get("groups", []):
-                gid = group.get("name", "")
-                gname = group.get("displayName", gid)
-                for child in group.get("children", []):
-                    cid = child.get("name", "")
-                    group_map[cid] = gname
-                    child_to_parent[cid] = gid
-
-        for bf in sorted(bookmarks_dir.glob("*.bookmark.json")):
-            bdata = safe_read_json(bf)
-            if not bdata:
-                continue
-            bm: dict[typing.Any, typing.Any] = {
-                "id": bdata.get("name", bf.stem),
-                "display_name": bdata.get("displayName", UNKNOWN),
-            }
-            opts = bdata.get("options", {})
-            targets = opts.get("targetVisualNames", [])
-            if targets:
-                bm["target_visuals"] = targets
-            exp = bdata.get("explorationState", {})
-            if exp.get("activeSection"):
-                bm["active_section"] = exp["activeSection"]
-            filters = exp.get("filters") or {}
-            filter_entities = set()
-            for fgroup in (filters.get("byExpr") or []) + (filters.get("byColumn") or []):
-                expr = fgroup.get("expression", {})
-                for ftype in ("Column", "Measure"):
-                    if ftype in expr:
-                        src = expr[ftype].get("Expression", {}).get("SourceRef", {})
-                        ent = src.get("Entity")
-                        if ent:
-                            filter_entities.add(ent)
-            if filter_entities:
-                bm["filter_entities"] = sorted(filter_entities)
-            # Group info
-            bid = bm["id"]
-            if bid in group_map:
-                bm["group"] = group_map[bid]
-            if bid in child_to_parent:
-                bm["parent_group_id"] = child_to_parent[bid]
-            # triggered_by populated later by _cross_reference_bookmarks
-            bookmarks.append(bm)
-        return bookmarks
-
-    def _extract_dax_queries(self: typing.Any, dax_dir: Path) -> typing.Any:
-        queries: list[typing.Any] = []
-        if not dax_dir.is_dir():
-            return queries
-        for df in sorted(dax_dir.glob("*.dax")):
-            content = safe_read_text(df)
-            q: dict[typing.Any, typing.Any] = {"name": df.stem, "file": df.name}
-            if content:
-                lines = [l for l in content.strip().split("\n") if not l.strip().startswith("//")]
-                q["expression"] = "\n".join(lines).strip()
-                q["total_lines"] = len(content.strip().split("\n"))
-            queries.append(q)
-        return queries
-
-    def _extract_themes(self: typing.Any) -> typing.Any:
-        tc = self.report_json.get("themeCollection", {})
-        themes: dict[typing.Any, typing.Any] = {}
-        bt = tc.get("baseTheme", {})
-        if bt:
-            themes["base_theme"] = bt.get("name", UNKNOWN)
-        ct = tc.get("customTheme", {})
-        if ct:
-            themes["custom_theme"] = ct.get("name", UNKNOWN)
-        return themes
-
-    def _extract_report_filters(self: typing.Any) -> typing.Any:
-        fc = self.report_json.get("filterConfig", {})
-        return self._summarize_filters(fc.get("filters", []))
-
-    def _extract_resource_packages(self: typing.Any) -> typing.Any:
-        rps = self.report_json.get("resourcePackages", [])
-        summaries: list[typing.Any] = []
-        for rp in rps:
-            pkg: dict[typing.Any, typing.Any] = {"name": rp.get("name"), "type": rp.get("type")}
-            items: list[typing.Any] = []
-            for item in rp.get("items", []):
-                items.append({"name": item.get("name"), "type": item.get("type")})
-            pkg["items"] = items
-            summaries.append(pkg)
-        return summaries
+    def _cross_reference_bookmarks(self: typing.Any, bookmarks: list, pages: list) -> None:
+        """Add triggered_by to each bookmark: the buttons that open it."""
+        by_id = {bookmark["id"]: bookmark for bookmark in bookmarks}
+        for page in pages:
+            for visual in page["visuals"]:
+                bookmark = by_id.get(_dict(visual.get("action")).get("target_bookmark_id"))
+                if bookmark:
+                    trigger = {"visual_id": visual["id"], "visual_type": visual["visual_type"],
+                               "page_id": page["id"], "page_name": page["display_name"]}
+                    if visual.get("button_text"):
+                        trigger["button_text"] = visual["button_text"]
+                    bookmark.setdefault("triggered_by", []).append(trigger)
 
 
 # ---------------------------------------------------------------------------
@@ -1578,6 +1092,8 @@ class SemanticModelExtractor:
         result["parser_warnings"] = list(self.warnings)
         result["parser_confidence"] = estimate_parser_confidence(result)
 
+        result["dax_queries"] = [{"name": file.stem, "file": file.name, "expression": _text(safe_read_text(file))}
+                                 for file in sorted((self.sm_dir / "DAXQueries").glob("*.dax"))]
         diagram = safe_read_json(self.sm_dir / "diagramLayout.json")
         if diagram:
             nodes: list[typing.Any] = []
@@ -1673,10 +1189,10 @@ def assess_completeness(summary: dict) -> typing.Any:
         checks["has_themes"] = bool(rpt.get("themes"))
         if rpt.get("bookmarks"):
             checks["has_bookmarks"] = True
-        if rpt.get("dax_queries"):
-            checks["has_dax_queries"] = True
 
     if sm:
+        if sm.get("dax_queries"):
+            checks["has_dax_queries"] = True
         checks["has_tables"] = sm.get("table_count", 0) > 0
         checks["has_measures"] = sm.get("total_measures", 0) > 0
         checks["has_relationships"] = sm.get("relationship_count", 0) > 0
@@ -1777,7 +1293,7 @@ def generate_copilot_input_md(summary: dict) -> typing.Any:
     lines.append(f"- Relationships: {sm.get('relationship_count', 0)}")
     lines.append(f"- M/Power Query expressions: {sm.get('expression_count', 0)}")
     lines.append(f"- Bookmarks: {len(rpt.get('bookmarks', []))}")
-    lines.append(f"- DAX queries: {len(rpt.get('dax_queries', []))}")
+    lines.append(f"- DAX queries: {len(sm.get('dax_queries', []))}")
     mode = rpt.get("dataset_mode", "unknown")
     lines.append(f"- Dataset mode: {mode}")
     dc = rpt.get("dataset_connection", {})
@@ -1989,7 +1505,7 @@ def generate_copilot_input_md(summary: dict) -> typing.Any:
             lines.append(f"- **{bm['display_name']}**{fe}")
         lines.append("")
 
-    dqs = rpt.get("dax_queries", [])
+    dqs = sm.get("dax_queries", [])
     if dqs:
         lines.append("## DAX Queries (authored)")
         lines.append("")

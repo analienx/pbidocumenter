@@ -212,7 +212,7 @@ def inventory(summary: dict[str, Any], *, details: bool = False) -> dict[str, An
     return result
 
 
-_SOURCE_SUFFIXES = {".pbip", ".pbir", ".pbism", ".tmdl", ".bim"}  # .bim: the legacy single-file model
+_SOURCE_SUFFIXES = {".pbip", ".pbir", ".pbism", ".pbidataset", ".tmdl", ".bim", ".dax"}
 _SOURCE_JSON = {"diagramLayout.json", "report.json", "model.json", "dataModelSchema.json"}
 
 

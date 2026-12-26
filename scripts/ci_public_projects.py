@@ -105,6 +105,8 @@ def microsoft_model(database: dict[str, Any]) -> Facts:
                                                 for part in ("target", "status", "trend")))
         for j, partition in enumerate(table.get("partitions") or []):
             here, source = f"{at}.partitions[{j}]", partition.get("source") or {}
+            if source.get("type", "none") == "none":
+                continue  # made up by the library for a table without one
             facts.add("partitions", here, name, partition["name"], source.get("type"), partition.get("mode"))
             if source.get("expression"):
                 facts.add("table queries", here, name, partition["name"], words(source["expression"]))
@@ -176,9 +178,9 @@ def unlisted_names(schema: dict[str, Any]) -> list[str]:
     def look(part: Any) -> None:
         if isinstance(part, dict):
             for name, value in (part.get("properties") or {}).items():
-                if name not in tmdl.DESCRIBED | tmdl.LEFT_OUT:
+                if name not in tmdl.DESCRIBED | tmdl.LEFT_OUT | tmdl.NOT_YET:
                     found.add(name)
-                if name not in tmdl.LEFT_OUT:
+                if name not in tmdl.LEFT_OUT | tmdl.NOT_YET:
                     look(value)
             for key, value in part.items():
                 if key != "properties":
@@ -338,7 +340,7 @@ def _new_format(report: Path) -> dict[str, Any]:
     groups = [item for item in (load(order).get("items") or [] if order.is_file() else []) if item.get("children")]
     extra = definition / "reportExtensions.json"
     return {
-        "pages": pages, "filters": whole.get("filterConfig") or {}, "raw": whole,
+        "pages": pages, "filters": whole.get("filterConfig") or {}, "raw": [whole, marks],
         "bookmarks": [(m["name"], m.get("displayName")) for m in marks],
         "grouped": [(g.get("displayName"), child) for g in groups for child in g["children"]],
         "measures": (load(extra) if extra.is_file() else {}).get("entities") or [],
@@ -467,7 +469,7 @@ def our_report(report: dict[str, Any]) -> Facts:
                 for table, name in field.get("references") or [(field.get("entity"), field.get("property"))]:
                     if table and name:
                         facts.add("fields in visuals", "", *key, table, name)
-            if visual.get("title"):
+            if visual.get("title") and not visual.get("title_from_field"):
                 facts.add("visual titles", "", *key, words(visual["title"]))
             action = visual.get("action") or {}
             if action.get("target_bookmark_id"):

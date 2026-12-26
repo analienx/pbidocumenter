@@ -32,14 +32,31 @@ DESCRIBED = frozenset("""
     toCardinality toColumn toTable translatedCaption translatedDescription translatedDisplayFolder translations
     trendExpression type
 """.split())
-# Technical settings, internal marks, and what must not end up in a document (credentials, connection strings).
+# Technical settings, internal marks, and what must not end up in a document (credentials, connection strings, members).
 LEFT_OUT = frozenset("""
-    annotations changedProperties extendedProperties isAvailableInMdx isDataTypeInferred isNameInferred lineageTag
-    linguisticMetadata sourceLineageTag variations
+    account alignment alternateSourcePrecedence annotations attributeHierarchy automaticAggregationOptions
+    changedProperties collation columnOriginColumn columnOriginTable connectionDetails connectionString
+    contextExpression credential dataAccessOptions dataSourceDefaultMaxConnections
+    dataSourceVariablesOverrideBehavior dataView defaultDirectLakeIndexingBehavior defaultMeasure directLakeBehavior
+    directLakeIndexingBehavior disableAutoExists discourageCompositeModels discourageImplicitMeasures displayOrdinal
+    encodingHint end errorMessage excludeFromAutomaticAggregations extendedProperties forceUniqueNames fullTextIndex
+    fullTextIndexingBehavior granularity hideMembers identityProvider impersonationMode isAvailableInMdx
+    isDataTypeInferred isDefaultImage isDefaultLabel isNameInferred isNullable isolation isPrivate isSimpleMeasure
+    isUnique keepUniqueRows kind lineageTag linguisticMetadata mAttributes maxConnections maxParallelismPerQuery
+    maxParallelismPerRefresh memberId memberName memberType modifiedTime options password policyType provider
+    refreshBookmark refreshedTime relatedColumnDetails remoteParameterName retainDataTillForceCalculate
+    selectionExpressionBehavior showAsVariationsOnly sourceLineageTag sourceProviderType sourceQueryCulture start
+    state statusDescription statusGraphic storageLocation stringIndex stringIndexingBehavior structureModifiedTime
+    systemManaged tableDetailPosition targetDescription targetFormatString timeout trendDescription trendGraphic
+    valueFilterBehavior variations
+""".split())
+# Preview features that the document does not describe yet. A model that has one gets a remark about it.
+NOT_YET = frozenset("""
+    analyticsAIMetadata bindingInfoCollection excludedArtifacts measureAnalysisDefinition metadataAccessPolicy packages
 """.split())
 
 _KNOWN = DESCRIBED | LEFT_OUT
-_SPELLING = {name.lower(): name for name in _KNOWN}  # reading is case-insensitive
+_SPELLING = {name.lower(): name for name in _KNOWN | NOT_YET}  # reading is case-insensitive
 _NAME = r"'(?:[^']|'')*'|[^\s=:'][^\s=:]*"
 _PROPERTY = re.compile(r"(\w+)\s*:\s*(.*)")
 _OBJECT = re.compile(rf"(ref\s+)?(\w+)(?:\s+({_NAME}))?\s*(?:(=)\s*(.*))?")
@@ -172,10 +189,9 @@ class _Reader:
             elif found := _OBJECT.fullmatch(statement):
                 reference, kind, name, equals, value = found.groups()
                 if equals:
-                    # An object's properties are one level deeper than the object, its expression two. "source = ..."
-                    # is no object but a property, so everything that is deeper belongs to the expression.
-                    deep = level + (2 if name or kind.lower() in _PARTS else 1)
-                    value, position = _expression(lines, position, value.rstrip(), deep, unit)
+                    # "source = ..." is no object but a property, so everything that is deeper belongs to it.
+                    has_properties = bool(name) or kind.lower() in _PARTS
+                    value, position = _expression(lines, position, value.rstrip(), level + 1, unit, has_properties)
                 item = self._object(parent, kind, name, value, bool(reference))
                 if description and not reference:
                     item["description"] = "\n".join(description).strip()
@@ -220,23 +236,46 @@ def _level(line: str, unit: int) -> int:
     return tabs or (len(line) - len(line.lstrip(" "))) // unit
 
 
-def _expression(lines: list[str], position: int, first: str, deep: int, unit: int) -> tuple[str, int]:
-    """The text after "=", which goes on over the next lines that are ``deep`` enough; and the position after it."""
+def _expression(lines: list[str], position: int, first: str, deep: int, unit: int,
+                has_properties: bool) -> tuple[str, int]:
+    """The text after "=", which goes on over the next lines that are ``deep`` enough; and the position after it.
+
+    Power BI indents an expression one level more than the object's properties. Written by hand, it often stands at the
+    same level: then it starts right after a bare "=" and ends at the first line that is a property.
+    """
     if first == _FENCE:  # verbatim up to the closing fence, whose own indentation is the left edge
         end = next((i for i in range(position, len(lines)) if lines[i].strip() == _FENCE), len(lines))
         closing = lines[end] if end < len(lines) else ""
         edge = len(closing) - len(closing.lstrip())
         return "\n".join(_cut(line, edge) for line in lines[position:end]), end + 1
     end = position
+    same_level = not has_properties
     for i in range(position, len(lines)):
-        if lines[i].strip():
-            if _level(lines[i], unit) < deep:
-                break
-            end = i + 1
+        if not lines[i].strip():
+            continue
+        level = _level(lines[i], unit)
+        if has_properties and level == deep and (not (same_level or (end == position and not first))
+                                                 or _is_property(lines[i].strip())):
+            break
+        if level < deep:
+            break
+        same_level = same_level or level == deep
+        end = i + 1
     block = lines[position:end]
     edge = next((len(line) - len(line.lstrip()) for line in block if line.strip()), 0)
     text = [first] * bool(first) + [_cut(line, edge) for line in block]
     return "\n".join(line.rstrip() for line in text).strip("\n"), end
+
+
+def _is_property(statement: str) -> bool:
+    """Whether this line is a property or a part of an object, and not DAX or M."""
+    if found := _PROPERTY.fullmatch(statement):
+        return found[1].lower() in _SPELLING
+    if statement.startswith("///") or statement.lower() in _SPELLING:
+        return True
+    found = _OBJECT.fullmatch(statement)
+    return bool(found) and (found[2].lower() in _PARTS or bool(found[3]) and found[2].lower() in (
+        "annotation", "extendedproperty", "changedproperty"))
 
 
 def _cut(line: str, edge: int) -> str:
