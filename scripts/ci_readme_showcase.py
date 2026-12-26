@@ -17,12 +17,16 @@ EXPECTED_SHOTS = {
     "contents.jpg",
     "semantic-model.jpg",
     "model-lineage.jpg",
+    "hierarchies.jpg",
     "power-query.jpg",
     "dax-measures.jpg",
     "report-wireframe.jpg",
     "technical-observations.jpg",
     "detail-lineage.jpg",
     "detail-wireframe.jpg",
+    "detail-measures.jpg",
+    "detail-hierarchy.jpg",
+    "detail-security.jpg",
 }
 EXPECTED_SAMPLES = {
     "docs/samples/Contoso-Retail-full.docx",
@@ -114,7 +118,7 @@ def verify() -> None:
                 assert anchor in slugs(page), f"Broken anchor: {file.name} -> {target}"
 
     print(
-        f"OK: 9 authentic page images/crops, 2 banners, 3 permanent samples, "
+        f"OK: {len(EXPECTED_SHOTS)} authentic page images/crops, 2 banners, {len(EXPECTED_SAMPLES)} permanent samples, "
         f"verified source tree {tree[:12]}"
     )
 

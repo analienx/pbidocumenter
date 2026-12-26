@@ -17,6 +17,13 @@ MUTED = (180, 204, 222)
 MINT = (64, 218, 198)
 BLUE = (70, 139, 229)
 AMBER = (221, 161, 60)
+DETAILS = {  # crop: the full page it is cut from, and the part of that page
+    "detail-lineage.jpg": ("model-lineage.jpg", (0.075, 0.552, 0.935, 0.868)),
+    "detail-wireframe.jpg": ("report-wireframe.jpg", (0.113, 0.1785, 0.902, 0.4475)),
+    "detail-measures.jpg": ("dax-measures.jpg", (0.065, 0.137, 0.945, 0.38)),
+    "detail-hierarchy.jpg": ("hierarchies.jpg", (0.065, 0.2, 0.945, 0.624)),
+    "detail-security.jpg": ("technical-observations.jpg", (0.065, 0.137, 0.945, 0.292)),
+}
 
 
 def typography(size: int, bold: bool = False) -> ImageFont.ImageFont:
@@ -34,12 +41,8 @@ def typography(size: int, bold: bool = False) -> ImageFont.ImageFont:
 
 def detail_images(root: Path = BASE) -> dict[str, Path]:
     shots = root / "showcase"
-    inputs = {
-        "detail-lineage.jpg": ("model-lineage.jpg", (0.075, 0.552, 0.935, 0.868)),
-        "detail-wireframe.jpg": ("report-wireframe.jpg", (0.113, 0.1785, 0.902, 0.4475)),
-    }
     result = {}
-    for target, (source, fractions) in inputs.items():
+    for target, (source, fractions) in DETAILS.items():
         im = Image.open(shots / source).convert("RGB")
         w, h = im.size
         bounds = (

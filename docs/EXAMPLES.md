@@ -31,6 +31,18 @@ The document describes semantic-model structure and relationships. It doesn't in
 
 ## 03 / See the engineering detail
 
+**Every measure keeps its description.** It stands directly above the formula; measures without one are listed under Technical observations.
+
+[![Measures from the generated Word document, each with its table, name, format, description and DAX formula](images/showcase/detail-measures.jpg)](images/showcase/dax-measures.jpg)
+
+**Hierarchies are drawn level by level**, followed by calculated columns and calculation groups with their code. [View the full page](images/showcase/hierarchies.jpg).
+
+[![Hierarchy drawn level by level in the generated Word document, followed by a calculated column and a calculation group with their descriptions and DAX](images/showcase/detail-hierarchy.jpg)](images/showcase/hierarchies.jpg)
+
+**Security roles** say which rows a role is limited to and what is hidden from it. Members are never named.
+
+[![Data security in the generated Word document: a role, the rows it is limited to, the column hidden from it, and the filter formula](images/showcase/detail-security.jpg)](images/showcase/technical-observations.jpg)
+
 | DAX calculations | Power Query / M |
 | :--: | :--: |
 | [![Authentic DAX code in the full Word specification](images/showcase/dax-measures.jpg)](images/showcase/dax-measures.jpg) | [![Authentic Power Query transformations in the full Word specification](images/showcase/power-query.jpg)](images/showcase/power-query.jpg) |
@@ -56,12 +68,12 @@ The result also includes [categorized technical observations](images/showcase/te
 | Report pages | **5 of 5** |
 | Report visual totals | **54 of 54** |
 
-The [successful GitHub CI run](https://github.com/analienx/pbidocumenter/actions/runs/51981642231) produced the actual DOCX files, rendered the PDFs and checked the inventories against source. The concise version rendered to **16 pages**, the full version to **26 pages**, with no detected text blocks outside page bounds in that run. Those are test results for this fixture, **not universal document-length or design guarantees**.
+The [successful GitHub CI run](https://github.com/analienx/pbidocumenter/actions/runs/51983958482) produced the actual DOCX files, rendered the PDFs and checked the inventories against source. The concise version rendered to **16 pages**, the full version to **26 pages**, with no detected text blocks outside page bounds in that run. Those are test results for this fixture, **not universal document-length or design guarantees**.
 
 ### Where these images came from
 
 - **Source:** [public fictional Contoso Retail PBIP](../examples/contoso-retail/)
-- **Generated document:** installed-wheel output from CI run `51981642231` (commit `7f095d8`)
+- **Generated document:** installed-wheel output from CI run `51983958482` (commit `71558a4`)
 - **Screenshots:** full PDF pages from LibreOffice; hero and detail images are explicitly labeled compositions/crops of those actual pages
 - **Traceability:** [image hashes and page provenance](images/showcase-provenance.json) · [sample SHA-256 checksums](samples/README.md)
 - **Limitation:** LibreOffice verifies repeatable PDF rendering, but Microsoft Word may paginate differently. Final business and Word-layout approval remains a human decision.

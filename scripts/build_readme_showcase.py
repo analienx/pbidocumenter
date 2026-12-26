@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 import pymupdf
+from build_readme_hero import DETAILS
 from build_readme_hero import create as build_hero
 from PIL import Image
 
@@ -28,6 +29,7 @@ PAGES = {  # the first page after the contents list that shows this text
     "contents.jpg": "Table of Contents",
     "semantic-model.jpg": "3.1.1 Table inventory",
     "model-lineage.jpg": "Which table filters which",
+    "hierarchies.jpg": "Hierarchies, from the first level to the last",
     "power-query.jpg": "Full M / Power Query code",
     "dax-measures.jpg": "Full DAX code",
     "report-wireframe.jpg": "Executive overview page layout",
@@ -56,8 +58,8 @@ def render_pdf_page(pdf: Path, page: int) -> Image.Image:
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--evidence-dir", type=Path, required=True)
-    parser.add_argument("--run-id", default="51981642231")
-    parser.add_argument("--source-commit", default="7f095d8cec7bc2774584c5a802f9e842d5d394a0")
+    parser.add_argument("--run-id", default="51983958482")
+    parser.add_argument("--source-commit", default="71558a475c751483607c955bc23e43cbf9cd3e4b")
     parser.add_argument("--out-dir", type=Path, default=ROOT / "docs/images")
     args = parser.parse_args()
     evidence = args.evidence_dir.resolve()
@@ -109,16 +111,15 @@ def main() -> None:
 
     created = build_hero(out)
     for relative, path in created.items():
+        crop = DETAILS.get(path.name)
+        sources = [crop[0]] if crop else ["model-lineage.jpg", "report-wireframe.jpg"]
         provenance["images"][relative] = {
             "note": (
                 "Authentic source-page crop"
-                if relative.startswith("showcase/") else
+                if crop else
                 "Decorative layout composed from real generated Word-page crops"
             ),
-            "source_pdf_pages_1based": [
-                found[name] for name, part in (("model-lineage.jpg", "lineage"), ("report-wireframe.jpg", "wireframe"))
-                if relative.endswith(".png") or part in relative
-            ],
+            "source_pdf_pages_1based": [found[name] for name in sources],
             "sha256": digest(path),
         }
 
@@ -142,7 +143,7 @@ def main() -> None:
     (out / "showcase-provenance.json").write_text(
         json.dumps(provenance, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
     )
-    print("Generated 7 full document pages, 2 cropped excerpts, hero and social preview")
+    print(f"Generated {len(PAGES)} full document pages, {len(DETAILS)} cropped excerpts, hero and social preview")
     print("Verified 3 real example documents and Git fixture", tree[:12])
 
 
