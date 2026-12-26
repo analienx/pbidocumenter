@@ -1,9 +1,9 @@
 """Document builder — assembles the full specification document."""
 
 import os
+import re
 import typing
 from datetime import datetime
-from pathlib import Path
 
 from docx import Document
 from docx.enum.text import WD_ALIGN_PARAGRAPH
@@ -13,8 +13,15 @@ from pbip_documenter.analysis.connectors import _detect_connectors, _scan_all_so
 from pbip_documenter.analysis.dax import _dax_pattern, _transforms
 from pbip_documenter.analysis.lineage import insert_lineage_diagram, table_pages
 from pbip_documenter.analysis.observations import generate_observations
-from pbip_documenter.analysis.registries import _DECO_VTS, _SLICER_VTS, storage_mode, table_role
-from pbip_documenter.analysis.schema import ROLE_LABEL, insert_star_schema, table_kinds
+from pbip_documenter.analysis.registries import (
+    _DECO_VTS,
+    _SLICER_VTS,
+    _VD,
+    automatic_date_table,
+    storage_mode,
+    table_role,
+)
+from pbip_documenter.analysis.schema import ROLE_LABEL, insert_hierarchies, insert_star_schema, table_kinds
 from pbip_documenter.config import CW, C
 from pbip_documenter.continuity.fields import SCOPE_DEFAULT, SUPPORT_CUSTOM_DEFAULT
 from pbip_documenter.continuity.plan import Context
@@ -33,7 +40,6 @@ from pbip_documenter.docx_render.pagination import (
 from pbip_documenter.docx_render.styles import match_column_grid
 from pbip_documenter.docx_render.tables import (
     _OBS_CARD_COUNTER,
-    _section_break_after_table,
     code_block,
     data_table,
     doc_control_table,
@@ -202,33 +208,22 @@ def _render_semantic_model_notes(doc: typing.Any, sm: typing.Any) -> typing.Any:
     """Render concise semantic-model metadata for richer full-mode output."""
     parser_warnings = sm.get("parser_warnings") or sm.get("warnings") or []
     model = sm.get("model") or {}
-    rows: list[typing.Any] = [
-        ("Parser confidence", sm.get("parser_confidence", "unknown")),
-        ("Warnings detected", str(len(parser_warnings))),
-        ("Has RLS", "Yes" if sm.get("has_rls") else "No"),
-        ("Hierarchies", str(sm.get("hierarchy_count", 0))),
-        ("Calculation items", str(sm.get("calculation_item_count", 0))),
-        ("Partitions", str(sm.get("partition_count", 0))),
+    confidence = sm.get("parser_confidence", "unknown")
+    rows = [
+        ("Description", model.get("description")),
+        ("Culture", model.get("culture")),
+        ("Default data source version", model.get("data_source_version")),
+        ("Default mode", model.get("default_mode")),
+        ("Default data view", model.get("default_data_view")),
+        ("Query groups", _join_list(model.get("query_groups", []), "")),
+        ("Hierarchies", sm.get("hierarchy_count")),
+        ("Calculation items", sm.get("calculation_item_count")),
+        ("Partitions", sm.get("partition_count")),
+        ("Parser confidence", confidence if confidence != "high" else ""),
     ]
-    parser_mode = (sm.get("parser_mode") or "").strip()
-    if parser_mode and parser_mode.lower() not in ("python_fallback", "fallback", "unknown"):
-        rows.insert(0, ("Parser mode", parser_mode))
-
-    h3(doc, "Model extraction notes")
-    prop_table(doc, rows)
-
-    h3(doc, "Model properties")
-    prop_table(
-        doc,
-        [
-            ("Culture", model.get("culture", "—")),
-            ("Default data source version", model.get("data_source_version", "—")),
-            ("Default mode", model.get("default_mode", "—")),
-            ("Default data view", model.get("default_data_view", "—")),
-            ("Query groups", _join_list(model.get("query_groups", []))),
-            ("Model description", model.get("description", "—") or "—"),
-        ],
-    )
+    if known := [(name, str(value)) for name, value in rows if value and value != "(not found)"]:
+        h3(doc, "Model properties")
+        prop_table(doc, known)
 
     if sm.get("data_sources"):
         h3(doc, "Detected data source endpoints")
@@ -247,7 +242,6 @@ def _render_semantic_model_notes(doc: typing.Any, sm: typing.Any) -> typing.Any:
 
 def _table_with_extras(
     doc: typing.Any, headers: list[str], widths: list[int], rows: list[list[typing.Any]], extras: dict[str, int],
-    **options: typing.Any,
 ) -> None:
     """A compact table. The last columns, named in ``extras`` with their share of the width, are left out when empty."""
     kept = list(range(len(headers)))
@@ -257,22 +251,56 @@ def _table_with_extras(
             headers, widths = [*headers, name], [*widths, width]
     scale = CW / sum(widths)
     data_table(doc, headers, [[row[i] for i in kept] for row in rows], [int(w * scale) for w in widths],
-               compact=True, repeat_header=True, **options)
+               compact=True, repeat_header=True)
 
 
 def _code_part(doc: typing.Any, name: str, code: str | None) -> None:
-    """A line that says what the code below it is for."""
+    """A small line that says what the code below it is for."""
     if code:
-        body(doc, name, bold=True).paragraph_format.keep_with_next = True
+        line = doc.add_paragraph()
+        line.paragraph_format.space_before, line.paragraph_format.space_after = Pt(4), Pt(1)
+        line.paragraph_format.keep_with_next = True
+        _run(line, name, size=7.5, bold=True, color=C.MUTED)
         code_block(doc, code)
 
 
-def _render_descriptions(doc: typing.Any, title: str, kind: str, items: typing.Any) -> None:
-    """Name and description of the items that have one."""
-    rows = [[item.get("name"), item["description"]] for item in items if item.get("description")]
-    if rows:
-        h3(doc, title).paragraph_format.keep_with_next = True
-        data_table(doc, [kind, "Description"], rows, [2900, 7134], compact=True, repeat_header=True)
+def _formula(
+    doc: typing.Any, owner: str, item: dict[str, typing.Any], code: str | None, note: str = "", details: str = "",
+) -> None:
+    """The one look of everything with code: where it lives, its name, what it is for, then the code."""
+    h4(doc, f"[{owner}]  {item['name']}{'  ' + note if note else ''}").paragraph_format.keep_with_next = True
+    if item.get("description"):
+        body(doc, item["description"]).paragraph_format.keep_with_next = True
+    if details:
+        body(doc, details, italic=True, color=C.DGRAY).paragraph_format.keep_with_next = True
+    code_block(doc, code or "\u2014 no expression \u2014")
+
+
+def _render_columns(doc: typing.Any, tables: typing.Any) -> None:
+    """One table per model table, all with the same columns; settings are named only where somebody set them."""
+    described = any(c.get("description") for t in tables for c in t.get("columns", []))
+    for t in tables:
+        rows = []
+        for c in t.get("columns", []):
+            summarized = str(c.get("summarize_by") or "none")
+            settings = [
+                "Key" if c.get("is_key") else "",
+                "Calculated" if c.get("expression") else "",
+                "Hidden" if c.get("is_hidden") else "",
+                f"Summarized by {summarized}" if summarized not in ("none", "?", "(not found)") else "",
+                f"Sorted by {c['sort_by_column']}" if c.get("sort_by_column") else "",
+                f"Format {c['format_string']}" if c.get("format_string") else "",
+                f"Category {c['data_category']}" if c.get("data_category") else "",
+                f"Folder {c['display_folder']}" if c.get("display_folder") else "",
+                f"Holds {c['aggregates']}" if c.get("aggregates") else "",
+            ]
+            rows.append([c.get("name", ""), c.get("data_type", "?"), " \u00b7 ".join(filter(None, settings)),
+                         c.get("description")][: 4 if described else 3])
+        if rows:
+            title = f"[Table]  {t.get('name', '?')}{'  [hidden]' if t.get('is_hidden') else ''}"
+            h4(doc, title).paragraph_format.keep_with_next = True
+            data_table(doc, ["Column", "Data Type", "Settings", "Description"][: 4 if described else 3], rows,
+                       [2400, 1000, 3000, 3634] if described else [3000, 1200, 5834], compact=True, repeat_header=True)
 
 
 def _render_calculated_columns(doc: typing.Any, tables: typing.Any, mode: typing.Any) -> None:
@@ -280,24 +308,24 @@ def _render_calculated_columns(doc: typing.Any, tables: typing.Any, mode: typing
     if not found:
         return
     h3(doc, "Calculated columns").paragraph_format.keep_with_next = True
-    if mode != "full":
-        _table_with_extras(doc, ["Table", "Calculated Column"], [2900, 2900],
-                           [[t["name"], c["name"], c.get("description")] for t, c in found], {"Description": 4234})
-        return
-    for t, c in found:
-        h4(doc, f"[{t['name']}]  {c['name']}").paragraph_format.keep_with_next = True
-        code_block(doc, c["expression"])
+    if mode == "full":
+        for t, c in found:
+            _formula(doc, t["name"], c, c["expression"])
+    else:
+        _table_with_extras(doc, ["Table", "Calculated Column"], [2300, 2500],
+                           [[t["name"], c["name"], c.get("description")] for t, c in found], {"Description": 5234})
 
 
 def _render_hierarchies(doc: typing.Any, tables: typing.Any) -> None:
-    rows = [
-        [t.get("name"), h.get("name", "?") + (" (hidden)" if h.get("is_hidden") else ""),
-         " \u203a ".join(level.get("name") or "?" for level in h.get("levels") or []), h.get("description")]
-        for t in tables for h in t.get("hierarchies") or []
-    ]
+    found = [(t["name"], h) for t in tables for h in t.get("hierarchies") or []]
+    if not found:
+        return
+    h3(doc, "Hierarchies").paragraph_format.keep_with_next = True
+    listed = insert_hierarchies(doc, found)
+    rows = [[table, h["name"], " \u203a ".join(level.get("name") or "?" for level in h.get("levels") or []),
+             h.get("description")] for table, h in found if h.get("description") or (table, h) in listed]
     if rows:
-        h3(doc, "Hierarchies").paragraph_format.keep_with_next = True
-        _table_with_extras(doc, ["Table", "Hierarchy", "Levels"], [2200, 2200, 3600], rows, {"Description": 2500})
+        _table_with_extras(doc, ["Table", "Hierarchy", "Levels"], [1800, 1800, 3000], rows, {"Description": 3434})
 
 
 def _render_calculation_groups(doc: typing.Any, tables: typing.Any, mode: typing.Any) -> None:
@@ -307,18 +335,17 @@ def _render_calculation_groups(doc: typing.Any, tables: typing.Any, mode: typing
     h3(doc, "Calculation groups").paragraph_format.keep_with_next = True
     for t in groups:
         settings, items = t.get("calculation_group") or {}, t.get("calculation_items") or []
-        precedence = f"  (precedence {settings['precedence']})" if settings.get("precedence") else ""
-        h4(doc, f"[Calculation group]  {t['name']}{precedence}").paragraph_format.keep_with_next = True
-        rows = [[i["name"], "Yes" if i.get("format_string_expression") else "", i.get("description")] for i in items]
-        _table_with_extras(doc, ["Calculation Item"], [2900], rows, {"Own Format": 1100, "Description": 6034})
         if mode != "full":
+            h4(doc, f"[Calculation group]  {t['name']}").paragraph_format.keep_with_next = True
+            _table_with_extras(doc, ["Calculation Item"], [2900], [[i["name"], i.get("description")] for i in items],
+                               {"Description": 7134})
             continue
+        precedence = f"(precedence {settings['precedence']})" if settings.get("precedence") else ""
         for item in items:
-            h4(doc, f"[{t['name']}]  {item['name']}").paragraph_format.keep_with_next = True
-            code_block(doc, item.get("expression") or "\u2014 no expression \u2014")
+            _formula(doc, t["name"], item, item.get("expression"), precedence)
             _code_part(doc, "Format string", item.get("format_string_expression"))
-        _code_part(doc, "When no item is selected", settings.get("no_selection"))
-        _code_part(doc, "When several items are selected", settings.get("several_selected"))
+        _code_part(doc, f"{t['name']}: when no item is selected", settings.get("no_selection"))
+        _code_part(doc, f"{t['name']}: when several items are selected", settings.get("several_selected"))
 
 
 def _render_table_extras(doc: typing.Any, tables: typing.Any) -> None:
@@ -406,25 +433,11 @@ def _render_incremental_refresh(doc: typing.Any, tables: typing.Any) -> None:
 
 
 def _render_rls_details(doc: typing.Any, roles: typing.Any) -> None:
-    h3(doc, "Role detail and filter expressions")
-    for role in roles:
-        badge = " [personal-name-like]" if role.get("looks_like_personal_name") else ""
-        h4(doc, f"[Role] {role.get('name') or '?'}{badge}").paragraph_format.keep_with_next = True
-        filters = role.get("table_permissions") or []
-        rows: list[typing.Any] = [
-            ("Model permission", role.get("model_permission") or "read"),
-            ("Filtered tables", str(len(filters))),
-            ("Hidden from this role", ", ".join(_hidden_names(role)) or "Nothing"),
-            ("Complexity", role.get("role_filter_complexity", "\u2014")),
-        ]
-        if role.get("description"):
-            rows.insert(0, ("Description", role["description"]))
-        if role.get("member_count"):
-            rows.append(("Members named in the model", str(role["member_count"])))
-        prop_table(doc, rows)
-        for permission in filters:
-            h4(doc, f"[RLS Filter] {permission['table']}").paragraph_format.keep_with_next = True
-            code_block(doc, permission["expression"])
+    filters = [(role, permission) for role in roles for permission in role.get("table_permissions") or []]
+    if filters:
+        h3(doc, "Row filters").paragraph_format.keep_with_next = True
+    for role, permission in filters:
+        _formula(doc, role.get("name") or "?", {"name": permission["table"]}, permission["expression"])
 
 
 def _hidden_names(role: typing.Any) -> list[str]:
@@ -437,44 +450,37 @@ def _render_user_defined_functions(doc: typing.Any, functions: typing.Any, mode:
     if not functions:
         return
     h3(doc, "User-defined DAX functions").paragraph_format.keep_with_next = True
-    _table_with_extras(doc, ["Function Name", "Parameters"], [2800, 3600],
-                       [[f["name"], f.get("params", ""), f.get("description")] for f in functions],
-                       {"Description": 3634}, title="User-defined functions")
     if mode == "full":
         for f in functions:
-            h4(doc, f"[UDF]  {f['name']}").paragraph_format.keep_with_next = True
-            code_block(doc, f.get("body") or "\u2014 no body \u2014")
+            _formula(doc, "DAX function", f, f.get("body"), f"({f['params']})" if f.get("params") else "")
     else:
-        callout(doc, f"Full DAX for all {len(functions)} user-defined functions available in Full mode.")
+        _table_with_extras(doc, ["Function Name", "Parameters"], [2800, 3600],
+                           [[f["name"], f.get("params", ""), f.get("description")] for f in functions],
+                           {"Description": 3634})
 
 
-def _measure_rows(measures: list[dict[str, typing.Any]]) -> list[list[typing.Any]]:
-    return [
+def _render_measure_table(doc: typing.Any, measures: list[dict[str, typing.Any]], mode: typing.Any) -> None:
+    """The short document explains each measure here; in the full one the description stands above the formula."""
+    explained = mode != "full" and any(m.get("description") for m in measures)
+    rows = [
         [str(i), m["name"] + (" (hidden)" if m.get("is_hidden") else ""), m["table"],
          m.get("format_string") or ("dynamic" if m.get("format_expression") else "\u2014"),
-         _dax_pattern(m.get("expression", "")), m.get("description")]
+         m.get("description") if explained else _dax_pattern(m.get("expression", ""))]
         for i, m in enumerate(measures, start=1)
     ]
-
-
-def _render_measure_table(doc: typing.Any, measures: list[dict[str, typing.Any]], **options: typing.Any) -> None:
-    _table_with_extras(doc, ["#", "Measure Name", "Source Table", "Format String", "DAX Pattern"],
-                       [400, 2500, 1800, 1300, 1600], _measure_rows(measures), {"Description": 3000}, **options)
+    last = "Description" if explained else "DAX Pattern"
+    data_table(doc, ["#", "Measure Name", "Source Table", "Format String", last], rows,
+               [400, 2500, 1700, 1300, 4134] if explained else [400, 3500, 2500, 1800, 1834],
+               compact=True, repeat_header=True)
 
 
 def _render_measure_code(doc: typing.Any, measures: list[dict[str, typing.Any]]) -> None:
     for m in measures:
-        shown_as = f"  [{m['format_string']}]" if m.get("format_string") else ""
-        h4(doc, f"[{m['table']}]  {m['name']}{shown_as}").paragraph_format.keep_with_next = True
-        if m.get("description"):
-            body(doc, m["description"]).paragraph_format.keep_with_next = True
-        notes = [f"Folder: {m['display_folder']}" if m.get("display_folder") else "",
-                 "Hidden" if m.get("is_hidden") else "",
-                 f"Category: {m['data_category']}" if m.get("data_category") else ""]
-        if any(notes):
-            line = body(doc, " \u00b7 ".join(filter(None, notes)), italic=True, color=C.DGRAY)
-            line.paragraph_format.keep_with_next = True
-        code_block(doc, m.get("expression") or "\u2014 no expression \u2014")
+        owner = f"{m['table']} \u203a {m['display_folder']}" if m.get("display_folder") else m["table"]
+        details = ["Hidden" if m.get("is_hidden") else "",
+                   f"Category: {m['data_category']}" if m.get("data_category") else ""]
+        _formula(doc, owner, m, m.get("expression"), f"[{m['format_string']}]" if m.get("format_string") else "",
+                 " \u00b7 ".join(filter(None, details)))
         _code_part(doc, "Dynamic format string", m.get("format_expression"))
         _code_part(doc, "Detail rows", m.get("detail_rows"))
         for part in ("target", "status", "trend"):
@@ -487,25 +493,36 @@ def _render_report_calculations(doc: typing.Any, rpt: typing.Any, mode: typing.A
     if measures:
         h3(doc, "Report measures").paragraph_format.keep_with_next = True
         body(doc, "These measures belong to the report, not to the semantic model.")
-        _render_measure_table(doc, measures)
         if mode == "full":
             _render_measure_code(doc, measures)
+        else:
+            _render_measure_table(doc, measures, mode)
     calculations = [(page, visual, c) for page in rpt.get("pages") or [] for visual in page.get("visuals") or []
                     for c in visual.get("calculations") or []]
     if calculations:
         h3(doc, "Visual calculations").paragraph_format.keep_with_next = True
-        data_table(doc, ["Page", "Visual", "Calculation"],
-                   [[page["display_name"], _visual_name(v), c["name"]] for page, v, c in calculations],
-                   [3000, 4034, 3000], compact=True, repeat_header=True)
         if mode == "full":
-            for page, _, c in calculations:
-                _code_part(doc, f"{page['display_name']}: {c['name']}", c["expression"])
+            for page, visual, c in calculations:
+                _formula(doc, f"{page['display_name']} \u203a {_visual_name(visual)}", c, c["expression"])
+        else:
+            data_table(doc, ["Page", "Visual", "Calculation"],
+                       [[page["display_name"], _visual_name(v), c["name"]] for page, v, c in calculations],
+                       [3000, 4034, 3000], compact=True, repeat_header=True)
+
+
+def _words(name: str) -> str:
+    """``clusteredBarChart`` as "Clustered bar chart"."""
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name).capitalize()
 
 
 def _visual_name(visual: typing.Any) -> str:
     kind = visual.get("visual_type") or "?"
-    if kind == "(not found)" or len(kind) > 40:
-        kind = "custom visual"
+    if kind in _VD:
+        kind = _VD[kind][0]
+    elif kind == "(not found)" or len(kind) > 40 or any(c.isdigit() for c in kind):  # the identifier of a custom visual
+        kind = "Custom visual"
+    else:
+        kind = _words(kind)
     name = visual.get("title") or visual.get("button_text")
     return f"{name} ({kind})" if name else str(kind)
 
@@ -528,22 +545,42 @@ def _render_filter_table(doc: typing.Any, rows: list[list[typing.Any]]) -> None:
     _table_with_extras(doc, ["Filter On", "Condition"], [3400, 4834], rows, {"Notes": 1800})
 
 
-def _visual_details(visual: typing.Any) -> list[str]:
-    """What the full document adds about a visual: only what somebody has set."""
-    return [
+_ONE_VALUE = {"card", "cardVisual", "multiRowCard", "kpi", "gauge"}  # Power BI stores a sort order that does nothing
+
+
+def _visual_details(visual: typing.Any, with_group: bool = True) -> str:
+    """What the full document adds about a visual, a line each: only what somebody has set."""
+    sort = visual.get("sort") if visual.get("visual_type") not in _ONE_VALUE else None
+    return "\n".join([
         *(f"Filter: {name} {text}" for f in visual.get("filters") or [] if f.get("condition")
           for name, text, _ in _filter_rows([f])),
-        *([f"Sorted by {'; '.join(visual['sort'])}"] if visual.get("sort") else []),
-        *([f"In the group {visual['group']}"] if visual.get("group") else []),
+        *([f"Sorted by {'; '.join(sort)}"] if sort else []),
+        *([f"In the group {visual['group']}"] if with_group and visual.get("group") else []),
         *([f"Alt text: {visual['alt_text']}"] if visual.get("alt_text") else []),
-    ]
+    ])
 
 
-def _binding(field: typing.Any) -> str:
-    text = field.get("label") or "?"
-    if field.get("display_name"):
-        text += f' as "{field["display_name"]}"'
-    return f"{text} ({field['role']})" if field.get("role") else str(text)
+def _fields(visual: typing.Any, mode: typing.Any) -> str:
+    """The fields of a visual by what they are used for. The short document leaves out tooltips and very long lists."""
+    roles: dict[str, list[str]] = {}
+    for field in visual.get("fields") or []:
+        text = field.get("label") or "?"
+        if field.get("display_name"):
+            text += f' as "{field["display_name"]}"'
+        roles.setdefault(field.get("role") or "", []).append(text)
+    if mode != "full" and len(roles) > 1:
+        roles.pop("Tooltips", None)
+    alone = len(roles) == 1 and next(iter(roles)) in ("", "Values", "Data")
+    text = ("\n" if mode == "full" else "; ").join(
+        (f"{_words(role)}: " if role and not alone else "") + ", ".join(names) for role, names in roles.items())
+    if mode != "full" and len(text) > 200:
+        text = text[:200].rpartition(",")[0] + ", ..."
+    return text or "\u2014"
+
+
+def _n_lines(rows: list[list[typing.Any]]) -> int:
+    """Lines that a table needs at least, for the estimate of its height."""
+    return sum(max(str(cell or "").count("\n") + 1 for cell in row) for row in rows)
 
 
 def _page_notes(page: typing.Any) -> list[str]:
@@ -1216,48 +1253,22 @@ def build_doc(
                 str(len(on_pages.get(n, ()))),
                 "Yes" if t.get("is_hidden") else "",
                 t.get("data_category", ""),
+                t.get("description"),
             ]
         )
-    data_table(
-        doc,
-        ["Table", "Role", "Storage Mode", "Columns", "Measures", "Report Pages", "Hidden", "Data Category"],
-        trows,
-        [2900, 1250, 1200, 850, 850, 1100, 750, 1134],
-        compact=True,
-        repeat_header=True,
-    )
-    _render_descriptions(doc, "Table descriptions", "Table", tables)
+    _table_with_extras(doc, ["Table", "Role", "Storage Mode", "Columns", "Measures", "Report Pages"],
+                       [2000, 1100, 800, 750, 800, 700], trows,
+                       {"Hidden": 600, "Data Category": 800, "Description": 3400})
+    detailed = [t for t in tables if not automatic_date_table(t.get("name"))]
+    if len(detailed) < len(tables):
+        body(doc, f"{len(tables) - len(detailed)} of these are date tables that Power BI makes by itself for "
+                  "date columns. Their columns and formulas are always the same and are not repeated below.")
     if mode == "full":
         h3(doc, "3.1.2 Column detail")
-        for t in tables:
-            p_col_h4 = h4(doc, f"[Table]  {t.get('name', '?')}{'  [HIDDEN]' if t.get('is_hidden') else ''}")
-            p_col_h4.paragraph_format.keep_with_next = True
-            cr = []
-            for c in t.get("columns", []):
-                marks = [mark for mark, there in (("key", c.get("is_key")), ("calculated", c.get("expression")),
-                                                  (f"holds {c.get('aggregates')}", c.get("aggregates"))) if there]
-                cr.append([
-                    f"{c.get('name', '')}{' (' + ', '.join(marks) + ')' if marks else ''}",
-                    c.get("data_type", "?"),
-                    c.get("summarize_by", ""),
-                    c.get("sort_by_column", ""),
-                    c.get("format_string", ""),
-                    "Y" if c.get("is_hidden") else "",
-                    c.get("display_folder"),
-                    c.get("data_category"),
-                    c.get("description"),
-                ])
-            if cr:
-                _table_with_extras(
-                    doc,
-                    ["Column", "Data Type", "Summarize By", "Sort By Column", "Format String", "Hidden"],
-                    [1900, 1000, 1100, 1300, 1300, 700],
-                    cr,
-                    {"Folder": 1100, "Category": 1000, "Description": 3000},
-                )
-        _render_hierarchies(doc, tables)
+        _render_columns(doc, detailed)
+        _render_hierarchies(doc, detailed)
         _render_table_extras(doc, tables)
-    _render_calculated_columns(doc, tables, mode)
+    _render_calculated_columns(doc, detailed, mode)
     _render_calculation_groups(doc, tables, mode)
     if mode == "full":
         _render_perspectives_and_translations(doc, sm)
@@ -1324,7 +1335,6 @@ def build_doc(
         repeat_header=True,
     )
     if mode == "full":
-        _section_break_after_table(doc, len(qrows))
         shared_exprs = [e for e in exprs if e.get("name")]
         if shared_exprs:
             h3(doc, "Shared expressions and parameters")
@@ -1339,7 +1349,7 @@ def build_doc(
             _table_with_extras(doc, ["Expression", "Result Type", "Query Group", "Preview"], [2200, 1200, 1600, 5034],
                                erows, {"Description": 3000})
         h3(doc, "Full M / Power Query code")
-        for t in tables:
+        for t in detailed:
             for p in t.get("partitions", []):
                 mc = p.get("m_expression", "")
                 cd = p.get("calculated_dax", "")
@@ -1367,9 +1377,8 @@ def build_doc(
 
     h2(doc, "3.3 Measures and calculations")
     all_m = [{**m, "table": t.get("name") or "?"} for t in tables for m in t.get("measures", [])]
-    _render_measure_table(doc, all_m)
+    _render_measure_table(doc, all_m, mode)
     if mode == "full":
-        _section_break_after_table(doc, len(all_m))
         h3(doc, "Full DAX code")
         _render_measure_code(doc, all_m)
     else:
@@ -1512,43 +1521,43 @@ def build_doc(
                     notes.append("synced between pages")
                 if s.get("is_hidden"):
                     notes.append("hidden")
-                for field in s.get("fields") or [{}]:
-                    frows.append([field.get("label") or "\u2014", ", ".join(notes), s.get("title")])
+                labels = ", ".join(f.get("label") or "?" for f in s.get("fields") or [])
+                frows.append([labels or "\u2014", ", ".join(notes), s.get("title"),
+                              _visual_details(s) if mode == "full" else ""])
             # Small tables should stay with their heading when they fit on one page.
-            tbl_h = estimate_table_block_h(len(frows), compact=True, has_heading=True)
+            tbl_h = estimate_table_block_h(_n_lines(frows), compact=True, has_heading=True)
             if should_page_break(_page_h - _y, tbl_h, _page_h):
                 page_break(doc)
                 _y = 0.0
             p_h4_f = h4(doc, "Slicers")
             p_h4_f.paragraph_format.keep_with_next = True
-            _table_with_extras(doc, ["Slicer Field", "Slicer Type"], [3900, 3134], frows, {"Title": 3000})
+            _table_with_extras(doc, ["Slicer Field", "Slicer Type"], [3400, 2400], frows,
+                               {"Title": 1800, "Filters and more": 2434})
             _y += tbl_h
 
         if dvis:
-            dvr: list[typing.Any] = []
-            for v in dvis:
-                flds = "; ".join(_binding(f) for f in v.get("fields", []))
-                dvr.append([_visual_name(v) + (" (hidden)" if v.get("is_hidden") else ""),
-                            (flds if mode == "full" or len(flds) <= 140 else flds[:137].rstrip() + "...") or "\u2014",
-                            (v.get("id") or "")[:12]])
-            tbl_h = estimate_table_block_h(len(dvr), compact=True, has_heading=True)
+            dvr = [[_visual_name(v) + (" (hidden)" if v.get("is_hidden") else ""), _fields(v, mode),
+                    _visual_details(v) if mode == "full" else "", (v.get("id") or "")[:12] if mode == "full" else ""]
+                   for v in dvis]
+            tbl_h = estimate_table_block_h(_n_lines(dvr), compact=True, has_heading=True)
             if should_page_break(_page_h - _y, tbl_h, _page_h):
                 page_break(doc)
                 _y = 0.0
             p_h4_d = h4(doc, "Data Visuals")
             p_h4_d.paragraph_format.keep_with_next = True
-            data_table(doc, ["Visual", "Data Bindings", "Visual ID"], dvr, [3000, 5534, 1500], compact=True)
+            _table_with_extras(doc, ["Visual", "Fields"], [2500, 3900], dvr,
+                               {"Filters, sorting and more": 2500, "Visual ID": 1134})
             _y += tbl_h
 
-        details = [[_visual_name(v), "\n".join(lines)] for v in visuals if (lines := _visual_details(v))]
-        if details and mode == "full":
-            n_lines = sum(row[1].count("\n") + 1 for row in details)
-            tbl_h = estimate_table_block_h(n_lines, compact=True, has_heading=True)
+        others = [[_visual_name(v), details] for v in visuals if v not in slicers and v not in dvis
+                  and (details := _visual_details(v, with_group=False))]
+        if others and mode == "full":
+            tbl_h = estimate_table_block_h(_n_lines(others), compact=True, has_heading=True)
             if should_page_break(_page_h - _y, tbl_h, _page_h):
                 page_break(doc)
                 _y = 0.0
-            h4(doc, "Visual settings").paragraph_format.keep_with_next = True
-            data_table(doc, ["Visual", "Filters, sorting and more"], details, [3000, 7034], compact=True)
+            h4(doc, "Other visuals").paragraph_format.keep_with_next = True
+            data_table(doc, ["Visual", "Filters and more"], others, [3000, 7034], compact=True)
             _y += tbl_h
 
         vi = pg.get("visual_interactions", [])

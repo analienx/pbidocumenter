@@ -32,6 +32,7 @@ from xml.etree import ElementTree
 from copiloter import PbipProject, SemanticModelExtractor, build_project_summary
 from pbip_documenter import cli
 from pbip_documenter.analysis import tmdl
+from pbip_documenter.analysis.registries import automatic_date_table
 
 PROJECTS = Path(__file__).with_name("public_projects.txt")
 ROOT = Path(__file__).resolve().parents[1]
@@ -609,25 +610,26 @@ def expected_text(summary: dict[str, Any], mode: str) -> Facts:
             facts.add(f"{kind} in the {mode} document", "", text)
 
     tables, pages = model.get("tables") or [], report.get("pages") or []
+    detailed = [t for t in tables if not automatic_date_table(t["name"])]
     visuals = [v for page in pages for v in page["visuals"]]
     measures = [m for t in tables for m in t["measures"]] + (report.get("report_measures") or [])
     say("names", *(i["name"] for i in [*tables, *measures]),
         *(i["name"] for kind in ("roles", "functions", "perspectives") for i in model.get(kind) or []),
         *(b["group"] for b in report.get("bookmarks") or [] if b.get("group")),
         *(i["name"] for t in tables for i in t["calculation_items"]), *(page["display_name"] for page in pages),
-        *(c["name"] for t in tables for c in t["columns"] if mode == "full" or c.get("expression")),
+        *(c["name"] for t in detailed for c in t["columns"] if mode == "full" or c.get("expression")),
         *(c["name"] for v in visuals for c in v.get("calculations") or []),
         *(b["display_name"] for b in report.get("bookmarks") or []))
     say("descriptions", *(i.get("description") for i in [*tables, *measures, *(model.get("roles") or [])]),
         *(i.get("description") for t in tables for i in t["calculation_items"]),
-        *(c.get("description") for t in tables for c in t["columns"] if mode == "full" or c.get("expression")))
+        *(c.get("description") for t in detailed for c in t["columns"] if mode == "full" or c.get("expression")))
     say("filters", *(f.get("condition") for holder in ({"filters": report.get("report_filters")}, *pages,
                                                       *(visuals if mode == "full" else []))
                      for f in holder.get("filters") or []))
     say("visual titles", *(v.get("title") for v in visuals if v.get("fields") and mode == "full"))
     if mode == "full":
         say("formulas", *(m.get("expression") for m in measures), *(m.get("format_expression") for m in measures),
-            *(c.get("expression") for t in tables for c in t["columns"]),
+            *(c.get("expression") for t in detailed for c in t["columns"]),
             *(i.get("expression") for t in tables for i in t["calculation_items"]),
             *(p["expression"] for r in model.get("roles") or [] for p in r["table_permissions"]),
             *(q["expression"] for q in model.get("dax_queries") or []))

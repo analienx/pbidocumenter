@@ -92,6 +92,7 @@ The images above are previews. In the Word file these are **native shapes and co
 | :-- | :-- |
 | **Model relationships** | An overview of which table filters which, then a figure per filtered table with the joined columns. |
 | **Data lineage** | Which source and staging query feeds each table, read from the Power Query code, and how many report pages use the table. |
+| **Model details** | Tables and columns with their descriptions and settings, and hierarchies drawn level by level. |
 | **DAX and Power Query** | Every measure with its description, and every query, calculated column, calculation group and DAX function, with the full code in full mode. |
 | **Security** | Which rows each role sees, and which tables and columns are hidden from it. |
 | **Report pages** | A wireframe of each page, with visuals and their fields, filters in plain words, hidden items, report measures, bookmarks and navigation. |

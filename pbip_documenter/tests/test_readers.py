@@ -13,10 +13,17 @@ from typing import Any
 import pytest
 from docx import Document
 
-from copiloter import PbipProject, ReportExtractor, SemanticModelExtractor, build_project_summary
+from copiloter import (
+    PbipProject,
+    ReportExtractor,
+    SemanticModelExtractor,
+    build_project_summary,
+    looks_like_personal_name,
+)
 from pbip_documenter import cli
 from pbip_documenter.analysis import pbir, tmdl
 from pbip_documenter.analysis.dax import dax_references, used_items
+from pbip_documenter.analysis.schema import insert_hierarchies
 
 EVERYTHING = Path(__file__).parent / "data" / "everything"
 
@@ -233,6 +240,24 @@ def test_what_counts_as_used(summary: dict[str, Any]) -> None:
     assert ("customer's home", "street") not in used  # only a field parameter that no visual shows offers it
     parameter = {**summary["report"], "used_fields": [("Show by", "Show by")]}
     assert ("customer's home", "street") in used_items(summary["semantic_model"], parameter)
+
+
+def test_hierarchies_are_drawn_when_their_levels_fit_across_the_page() -> None:
+    def hierarchy(count: int) -> dict[str, Any]:
+        return {"name": f"With {count}", "levels": [{"name": f"Level {i}", "column": "C"} for i in range(count)]}
+
+    doc = Document()
+    long = ("Region", hierarchy(6))
+    assert insert_hierarchies(doc, [("Region", hierarchy(2)), long, *[("Date", hierarchy(5))] * 10]) == [long]
+    xml = doc.element.xml
+    assert xml.count("<wpg:wgp") == 2 and xml.count("<a:stCxn") == xml.count("<a:endCxn") == 2 + 10 * 5
+    assert "With 2" in xml and "With 6" not in xml
+
+
+@pytest.mark.parametrize(("name", "person"), [
+    ("Jane Doe", True), ("J. Smith", True), ("Regional Manager", False), ("Sales Team", False), ("ADMIN", False)])
+def test_only_names_of_people_are_called_so(name: str, person: bool) -> None:
+    assert bool(looks_like_personal_name(name)) is person
 
 
 @pytest.mark.parametrize("mode", ["default", "full"])

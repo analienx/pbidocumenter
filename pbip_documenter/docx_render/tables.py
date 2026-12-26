@@ -12,7 +12,7 @@ from docx.oxml.ns import nsdecls, qn
 from docx.shared import Pt
 from docx.text.paragraph import Paragraph
 
-from pbip_documenter.config import _COMPACT_ROWS_PER_PAGE, BEAUTIFY, CW, FONT, FONT_CODE, C
+from pbip_documenter.config import BEAUTIFY, CW, FONT, FONT_CODE, C
 from pbip_documenter.docx_render.styles import (
     _margins,
     _set_borders,
@@ -20,7 +20,7 @@ from pbip_documenter.docx_render.styles import (
     _set_w,
     _shading,
 )
-from pbip_documenter.docx_render.typography import _run, h4, page_break
+from pbip_documenter.docx_render.typography import _run, h4
 
 # Mutable counters (module-level state)
 _OBS_CARD_COUNTER: list[typing.Any] = [0]
@@ -244,11 +244,6 @@ def obs_card(doc: typing.Any, title: typing.Any, detail: typing.Any, accent: typ
     return t
 
 
-def _section_break_after_table(doc: typing.Any, rows: typing.Any, force: typing.Any = False) -> typing.Any:
-    if force or (rows is not None and rows > _COMPACT_ROWS_PER_PAGE):
-        page_break(doc)
-
-
 def data_table(
     doc: typing.Any,
     headers: typing.Any,
@@ -298,7 +293,11 @@ def data_table(
             p = c.paragraphs[0]
             p.paragraph_format.space_before = p.paragraph_format.space_after = Pt(0)
             p.paragraph_format.line_spacing = 1.0
-            _run(p, str(val or ""), size=fsz, color=C.CHARCOAL)
+            if val:
+                _run(p, str(val), size=fsz, color=C.CHARCOAL)
+            else:  # an empty cell has the height of its paragraph mark, which is larger than the text
+                p._p.get_or_add_pPr().append(
+                    parse_xml(f'<w:rPr {nsdecls("w")}><w:sz w:val="{int(fsz * 2)}"/></w:rPr>'))
     return t
 
 

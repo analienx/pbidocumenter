@@ -212,6 +212,47 @@ def _render_star(doc: typing.Any, star: typing.Any, tables: typing.Any) -> None:
     )
 
 
+HIERARCHY_LEVELS, HIERARCHY_ROWS = 5, 10  # what fits across a page, and in one figure
+
+
+def insert_hierarchies(doc: typing.Any, found: typing.Any) -> list[typing.Any]:
+    """Draw (table, hierarchy) pairs as rows from the first level to the last; returns those with too many levels."""
+    drawn = [pair for pair in found if 0 < len(pair[1].get("levels") or []) <= HIERARCHY_LEVELS]
+    for start in range(0, len(drawn), HIERARCHY_ROWS):
+        figure, part = next_figure(), drawn[start:start + HIERARCHY_ROWS]
+        base, gap, height = figure * 10000, 0.24, 0.48
+        most = max(3, *(len(h["levels"]) for _, h in part))
+        level_w = min(1.4, (CANVAS_W - ANCHOR_W) / most - gap)
+        shapes: list[typing.Any] = []
+        for row, (table, hierarchy) in enumerate(part):
+            y, number = row * (height + GAP_H), base + 1000 + row * 10
+            hidden = ", hidden" if hierarchy.get("is_hidden") else ""
+            text = [*({"text": t, "sz": 17, "bold": True, "color": C.WHITE} for t in _wrap(hierarchy["name"], 22)),
+                    {"text": _wrap(table + hidden, 28)[0], "sz": 14, "color": C.WHITE}]
+            shapes.append(_dml_shape(0, _emu(y), _emu(ANCHOR_W), _emu(height), C.PACIFIC, text, shape_id=number,
+                                     shape_name=hierarchy["name"]))
+            right = ANCHOR_W
+            for i, level in enumerate(hierarchy["levels"], 1):
+                x, name = right + gap, level.get("name") or level.get("column") or "?"
+                shapes.append(_dml_connector(
+                    _emu(right), _emu(y + height / 2), _emu(x), _emu(y + height / 2), color="7A879B",
+                    connector_id=base + 2000 + row * 10 + i, start_shape_id=number + i - 1, end_shape_id=number + i,
+                ))
+                text = [{"text": t, "sz": 16, "bold": True, "color": C.CHARCOAL}
+                        for t in _wrap(name, int(level_w * 14))]
+                if len(text) == 1 and level.get("column") not in (None, name):
+                    text.append({"text": _wrap(level["column"], int(level_w * 17))[0], "sz": 14, "color": C.DGRAY})
+                shapes.append(_dml_shape(_emu(x), _emu(y), _emu(level_w), _emu(height), TINT["dim"][0], text,
+                                         border_color=TINT["dim"][1], border_w="9525", shape_id=number + i,
+                                         shape_name=name))
+                right = x + level_w
+        _insert_diagram(
+            doc, shapes, _emu(ANCHOR_W + most * (gap + level_w)), _emu(len(part) * (height + GAP_H) - GAP_H),
+            caption=f"Figure {figure} \u2014 Hierarchies, from the first level to the last", keep_with_caption=True,
+        )
+    return [pair for pair in found if pair not in drawn]
+
+
 def _render_matrix(doc: typing.Any, matrix: typing.Any) -> None:
     columns = matrix["columns"]
     first = 2600

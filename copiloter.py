@@ -269,8 +269,7 @@ def looks_like_personal_name(name: str) -> typing.Any:
     rather than a functional role name (e.g., 'Manager', 'Admin', 'Readers').
 
     Detection criteria:
-    - Contains two or more capitalized words (firstname lastname pattern)
-    - Contains a common first name
+    - Starts with a common first name or an initial, followed by another name
     - Not in UPPERCASE (functional roles often are)
     - Not a single word that looks like an acronym
     """
@@ -284,23 +283,9 @@ def looks_like_personal_name(name: str) -> typing.Any:
     if len(words) == 1:
         return name_lower in COMMON_FIRST_NAMES and not name.isupper()
 
-    # Multiple words: check for personal name patterns
-    # Pattern 1: Two or more capitalized words (Firstname Lastname)
-    has_multiple_caps = sum(1 for w in words if w and w[0].isupper()) >= 2
-
-    # Pattern 2: Contains a known first name
-    has_first_name = any(w.lower() in COMMON_FIRST_NAMES for w in words)
-
-    # Pattern 3: Not all uppercase (functional roles tend to be UPPERCASE)
-    not_uppercase = not name.isupper()
-
-    # Pattern 4: Average word length > 3 (acronyms tend to be short)
-    avg_word_len = sum(len(w) for w in words) / len(words) if words else 0
-    not_acronym_style = avg_word_len > 3
-
-    # It's likely a personal name if it has multiple capitalized words OR contains a first name,
-    # AND it doesn't look like an uppercase functional role
-    return (has_multiple_caps or has_first_name) and not_uppercase and not_acronym_style
+    # "Regional Manager" and "Sales Team" are functions, so capital letters alone say nothing: "Jane Doe", "J. Smith".
+    first = words[0].rstrip(".")
+    return (first.lower() in COMMON_FIRST_NAMES or len(first) == 1) and words[1][:1].isupper() and not name.isupper()
 
 
 def estimate_parser_confidence(sm: dict) -> typing.Any:

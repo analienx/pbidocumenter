@@ -291,3 +291,8 @@ def storage_mode(table: typing.Any) -> str:
     if len(found) > 1:
         return "Mixed"
     return found[0] if found else "Import"
+
+
+def automatic_date_table(name: str | None) -> bool:
+    """Whether Power BI made this table by itself for a date column ("Auto date/time")."""
+    return bool(re.fullmatch(r"(LocalDateTable|DateTableTemplate)_[0-9a-fA-F-]{36}", name or ""))

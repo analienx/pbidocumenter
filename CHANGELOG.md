@@ -13,11 +13,15 @@
 - **DAX code is exact.** It could include lines that belong to the next property, it lost its indentation, and names with an apostrophe were cut.
 - **"Unused" means unused.** Measures and columns that are used by another measure, by sorting, a hierarchy, a role, a relationship, a filter, a field parameter or a sum in a visual were called unused. The advice now follows those references, and says "not referenced in this report or model", because another report may use them.
 - **Page drawings.** Visuals in a group stood in the wrong place, hidden visuals looked visible, and tooltip pages were called drillthrough.
+- A role such as "Regional Manager" was taken for a person's name, and calculation groups for orphan tables.
 - DAX functions, saved DAX queries, bookmark groups and the bookmark behind a button were never found.
 
 ### New in the document
 
 - **Descriptions** of measures (above each formula in the full document), tables, columns, roles, calculation items and functions. Measures without one are listed as an observation.
+- **Hierarchies are drawn** level by level in the full document, as native Word shapes.
+- **One look for everything with code** in the full document: where it lives, its name, what it is for, then the formula. The short document keeps names and descriptions, and leaves out identifiers and tooltip fields.
+- **Tables say more in less room.** Column settings are named only where somebody set them, fields of a visual are grouped by what they are used for, and visual types have readable names. The date tables that Power BI makes by itself are counted, not repeated in detail.
 - **Filters in words** on the report, its pages and its visuals, such as `Channel is Online or Retail`.
 - **Report measures and visual calculations**, which live in the report and not in the model.
 - **Calculated columns, KPIs, dynamic formats, detail rows, display folders, incremental refresh, perspectives, translations, calendars** and field parameters.

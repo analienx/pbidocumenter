@@ -688,12 +688,13 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
     for r in rels:
         conn.add(r.get("from_table", ""))
         conn.add(r.get("to_table", ""))
-    disc = [(t.get("name") or "?") for t in tables if t.get("name") not in conn]
+    stand_alone = {t.get("name") for t in tables if t.get("is_calculation_group") or t.get("is_field_parameter")}
+    disc = [(t.get("name") or "?") for t in tables if t.get("name") not in conn | stand_alone]
     if disc:
         _o("Disconnected tables", f"{', '.join(disc)} — measure containers or parameters.", C.SKY, "Info")
 
     for t in tables:
-        for c in t.get("columns", []):
+        for c in t.get("columns", []) if t.get("name") not in stand_alone else []:
             if c.get("sort_by_column"):
                 _o(
                     "Sort column configuration",
@@ -714,7 +715,7 @@ def generate_observations(sm: typing.Any, rpt: typing.Any) -> typing.Any:
     orphan = [
         t.get("name") or "?"
         for t in tables
-        if t.get("name", "") not in conn_tbls
+        if t.get("name", "") not in conn_tbls | stand_alone
         and not t.get("measures")
         and not any((t.get("name", "") or "").lower().startswith(p) for p in ("prm_", "param_", "disc_", "sec_", "_"))
     ]

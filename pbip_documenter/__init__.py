@@ -38,7 +38,6 @@ _EXPORT_GROUPS: dict[typing.Any, typing.Any] = {
         "obs_card",
         "data_table",
         "code_block",
-        "_section_break_after_table",
         "_OBS_CARD_COUNTER",
     ),
     "pbip_documenter.docx_render.styles": (
