@@ -1,0 +1,61 @@
+name: Public projects
+
+# Separate from ci.yml on purpose: a repository that its owner deletes must not hold up a release.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - copiloter.py
+      - "pbip_documenter/**"
+      - "scripts/ci_public_projects.py"
+      - "scripts/public_projects.txt"
+      - "scripts/model_judge/**"
+      - .github/workflows/public-projects.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Public projects ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ["1/4", "2/4", "3/4", "4/4"]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - run: python -m pip install .
+      - run: dotnet build scripts/model_judge -c Release -o judge
+      - run: python scripts/ci_public_projects.py check --part ${{ matrix.part }} --judge judge/model_judge.dll --out counts.json
+      - uses: actions/upload-artifact@v7
+        with:
+          name: counts-${{ strategy.job-index }}
+          path: counts.json  # repository names and counts, nothing from the projects themselves
+          retention-days: 7
+
+  total:
+    name: Public projects / verdict
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: python -m pip install .
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: counts-*
+          path: counts
+      - name: Compare with Microsoft's reader and the raw report files
+        run: |
+          set -o pipefail
+          python scripts/ci_public_projects.py total counts/*/counts.json | tee -a "$GITHUB_STEP_SUMMARY"
