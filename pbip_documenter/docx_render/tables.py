@@ -290,9 +290,8 @@ def data_table(
         p.paragraph_format.line_spacing = 1.0
         p.paragraph_format.keep_with_next = True  # never a heading row alone at the foot of a page
         _run(p, hdr, size=fsz, bold=True, color=C.PACIFIC)
-    for ri, row in enumerate(rows):
-        for ci, val in enumerate(row):
-            c = t.rows[ri + 1].cells[ci]
+    for table_row, row in zip(list(t.rows)[1:], rows, strict=True):  # asking the table for each cell anew is slow
+        for ci, (c, val) in enumerate(zip(table_row.cells, row, strict=False)):
             _set_w(c, ws[ci])
             _margins(c, rtb, rtb, plr, plr)
             p = c.paragraphs[0]

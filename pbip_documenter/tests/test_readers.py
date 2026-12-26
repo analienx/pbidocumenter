@@ -11,9 +11,12 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from docx import Document
 
 from copiloter import PbipProject, ReportExtractor, SemanticModelExtractor, build_project_summary
+from pbip_documenter import cli
 from pbip_documenter.analysis import pbir, tmdl
+from pbip_documenter.analysis.dax import dax_references, used_items
 
 EVERYTHING = Path(__file__).parent / "data" / "everything"
 
@@ -40,7 +43,8 @@ def test_a_measure_keeps_its_description_layout_and_extras(summary: dict[str, An
     assert goal["description"] == "Revenue against its goal.\nThe goal is ten percent more than last year."
     assert goal["expression"] == "VAR Goal = [Hidden goal]\n\nRETURN\n    DIVIDE ( [Revenue], Goal )"
     assert goal["format_expression"] == 'IF ( [Revenue] > 1, "0 %", "0.0 %" )'
-    assert goal["kpi"] == {"target": "[Hidden goal]", "status": "IF ( [Revenue] > [Hidden goal], 1, -1 )", "trend": "1"}
+    assert goal["kpi"] == {
+        "target": "[Hidden goal]", "status": "IF ( [Revenue] > [Hidden goal], 1, -1 )", "trend": "1"}
     assert named(measures, "Hidden goal")["is_hidden"] is True
     assert named(measures, "Revenue")["detail_rows"].startswith("SELECTCOLUMNS")
 
@@ -213,3 +217,44 @@ def test_the_older_report_format_gives_the_same_kind_of_result(tmp_path: Path) -
         "Total", "Sum of T[C]", ["T[C], descending"])
     assert (result["bookmarks"][0]["display_name"], result["bookmarks"][0]["group"]) == ("Mark", "Group")
     assert result["used_fields"] == [("T", "C")]
+
+
+def test_the_references_in_dax() -> None:
+    code = """SUMX ( 'It''s'[A ]] b], Sales[C] ) + [M] // [comment]
+        & "[text]" /* 'T'[no] */ -- [no]"""
+    assert dax_references(code) == {("It's", "A ] b"), ("Sales", "C"), (None, "M")}
+
+
+def test_what_counts_as_used(summary: dict[str, Any]) -> None:
+    """Through other measures, sorting, hierarchies, roles, field parameters and measures of the report."""
+    used = used_items(summary["semantic_model"], summary["report"])
+    assert {("orders", "hidden goal"), ("orders", "ordered on"), ("orders", "is large"), ("region", "region key"),
+            ("orders", "amount"), ("orders", "region"), ("time view", "view")} - used == {("time view", "view")}
+    assert ("customer's home", "street") not in used  # only a field parameter that no visual shows offers it
+    parameter = {**summary["report"], "used_fields": [("Show by", "Show by")]}
+    assert ("customer's home", "street") in used_items(summary["semantic_model"], parameter)
+
+
+@pytest.mark.parametrize("mode", ["default", "full"])
+def test_the_document_holds_what_was_read(tmp_path: Path, mode: str) -> None:
+    output = tmp_path / "everything.docx"
+    assert cli.main([str(EVERYTHING), "--mode", mode, "--fresh", "--output", str(output)]) == 0
+    text = " ".join("".join(t.text or "" for t in p.iter() if t.tag.endswith(("}t", "}br")))
+                    for p in Document(str(output)).element.body.iter() if p.tag.endswith("}p"))
+    expected = [
+        "Money that customers paid, without tax.", "Every order line,", "Lives in the report, not in the model.",
+        "Average order", "So far", "Is large", "Last year", "many-to-many", "is in the last 3 months",
+        "Region[Region]", "offered, nothing selected", "Hidden from readers", "Hides Customer's home[Street]",
+        "Hides table Time view", "keeps 5 years, refreshes the last 10 days", "Largest orders", "Money.WithMargin",
+        "Average of Orders[Amount]", "Revenue in the 'best' regions", "Opened by drillthrough on Region[Region]",
+        "Field parameter", "Customers",
+    ]
+    if mode == "full":
+        expected += [
+            "What the customer paid.", "Dynamic format string", "KPI target", "RUNNINGSUM ( [Revenue] )",
+            "Bestellungen", "What it shows", "is in the top 3 by Orders[Revenue]",
+            "Sorted by Orders[Revenue], descending", "Alt text: Columns with the revenue of each region",
+            "TOPN ( 10, Orders, Orders[Amount] )", "Query for one period", "Assumes that every value has a match",
+            "AVERAGE ( Orders[Amount] )", "In the group Buttons",
+        ]
+    assert [phrase for phrase in expected if phrase not in text] == []

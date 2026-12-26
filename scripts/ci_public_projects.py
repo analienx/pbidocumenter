@@ -107,8 +107,8 @@ def microsoft_model(database: dict[str, Any]) -> Facts:
                                                 for part in ("target", "status", "trend")))
         for j, partition in enumerate(table.get("partitions") or []):
             here, source = f"{at}.partitions[{j}]", partition.get("source") or {}
-            if source.get("type", "none") == "none":
-                continue  # made up by the library for a table without one
+            if source.get("type") == "calculationGroup":
+                continue  # holds nothing, and the library adds it where the file has none
             facts.add("partitions", here, name, partition["name"], source.get("type"), partition.get("mode"))
             if source.get("expression"):
                 facts.add("table queries", here, name, partition["name"], words(source["expression"]))
@@ -240,7 +240,7 @@ def our_model(sm: dict[str, Any]) -> Facts:
                     facts.add(kind, "", *key, words(measure[ours]))
             if measure.get("kpi"):
                 facts.add("KPIs", "", *key, *(words(measure["kpi"].get(p)) for p in ("target", "status", "trend")))
-        for part in table.get("partitions") or []:
+        for part in (p for p in table.get("partitions") or [] if p.get("type") != "calculationGroup"):
             facts.add("partitions", "", name, part["name"], part.get("type"), part.get("mode"))
             query = part.get("m_expression") or part.get("calculated_dax")
             if query:
@@ -548,7 +548,7 @@ def check_model(folder: Path, answer: dict[str, Any]) -> tuple[dict[str, list[in
     with tempfile.TemporaryDirectory(suffix=".Dataset") as older:
         Path(older, "model.bim").write_text(answer["model"], "utf-8")
         same, different = compare(wanted, our_model(SemanticModelExtractor(Path(older)).extract()))
-    counts["facts read again from model.bim"] = [sum(column) for column in zip(*same.values(), strict=True)]
+    counts["facts read again from model.bim"] = [sum(n[i] for n in same.values()) for i in range(3)]
     return counts, problems + [f"as model.bim: {problem}" for problem in different]
 
 

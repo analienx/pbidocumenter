@@ -274,9 +274,10 @@ def _is_property(statement: str) -> bool:
         return found[1].lower() in _SPELLING
     if statement.startswith("///") or statement.lower() in _SPELLING:
         return True
-    found = _OBJECT.fullmatch(statement)
-    return bool(found) and (found[2].lower() in _PARTS or bool(found[3]) and found[2].lower() in (
-        "annotation", "extendedproperty", "changedproperty"))
+    if found := _OBJECT.fullmatch(statement):
+        kind = found[2].lower()
+        return kind in _PARTS or bool(found[3]) and kind in ("annotation", "extendedproperty", "changedproperty")
+    return False
 
 
 def _cut(line: str, edge: int) -> str:
