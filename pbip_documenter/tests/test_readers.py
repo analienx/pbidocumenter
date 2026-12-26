@@ -249,9 +249,10 @@ def test_hierarchies_are_drawn_when_their_levels_fit_across_the_page() -> None:
     doc = Document()
     long = ("Region", hierarchy(6))
     assert insert_hierarchies(doc, [("Region", hierarchy(2)), long, *[("Date", hierarchy(5))] * 10]) == [long]
-    xml = doc.element.xml
-    assert xml.count("<wpg:wgp") == 2 and xml.count("<a:stCxn") == xml.count("<a:endCxn") == 2 + 10 * 5
-    assert "With 2" in xml and "With 6" not in xml
+    tags = [str(element.tag).rpartition("}")[2] for element in doc.element.iter()]
+    text = "".join(element.text or "" for element in doc.element.iter())
+    assert tags.count("wgp") == 2 and tags.count("stCxn") == tags.count("endCxn") == 2 + 10 * 5
+    assert "With 2" in text and "With 6" not in text
 
 
 @pytest.mark.parametrize(("name", "person"), [
