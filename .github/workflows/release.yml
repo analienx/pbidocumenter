@@ -6,7 +6,6 @@ on:
 
 permissions:
   contents: write
-  id-token: write
 
 jobs:
   gate:
@@ -74,11 +73,7 @@ jobs:
         run: |
           python -c "import os,pathlib,re; v=os.environ['TAG_NAME'].lstrip('v'); t=pathlib.Path('CHANGELOG.md').read_text(encoding='utf-8'); m=re.search(rf'(?ms)^## {re.escape(v)}\b.*?(?=^## |\Z)',t); assert m, f'Missing CHANGELOG section for {v}'; pathlib.Path('release-notes.md').write_text(m.group(0).strip()+chr(10),encoding='utf-8')"
           python -c "import hashlib,pathlib; d=pathlib.Path('dist'); rows=[(p.name,hashlib.sha256(p.read_bytes()).hexdigest()) for p in sorted(d.iterdir()) if p.is_file()]; pathlib.Path('release-notes.md').open('a',encoding='utf-8').write(chr(10)+'## Artifact SHA-256'+chr(10)*2+chr(10).join('- \`%s\`  \`%s\`'%r for r in rows)+chr(10))"
-      # PyPI publication stays off until the project decides to claim the name:
-      # set the repository variable PUBLISH_PYPI to 'true' and configure a
-      # Trusted Publisher for this repository first.
-      - uses: pypa/gh-action-pypi-publish@release/v1
-        if: vars.PUBLISH_PYPI == 'true'
+      # PyPI gets these same files from pypi.yml, which is started by hand.
       - uses: softprops/action-gh-release@v3
         with:
           body_path: release-notes.md

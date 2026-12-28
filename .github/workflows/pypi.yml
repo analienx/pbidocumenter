@@ -1,0 +1,80 @@
+name: Publish a release to PyPI
+
+# Started by hand only. Uploads the package files of a published GitHub release, unchanged; nothing is built here.
+# PyPI trusts this repository, this file name and the environment "pypi", so no password is stored.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release, for example v6.3.1
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pypi
+  cancel-in-progress: false
+
+env:
+  TAG: ${{ inputs.tag }}
+
+jobs:
+  files:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Download the release and compare it with the hashes in its notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Not a release tag: $TAG"; exit 1; }
+          test "$(gh release view "$TAG" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')" = false
+          gh release view "$TAG" --json body --jq .body > notes.md
+          mkdir dist
+          for file in "pbip_documenter-${TAG#v}-py3-none-any.whl" "pbip_documenter-${TAG#v}.tar.gz"; do
+            gh release download "$TAG" --pattern "$file" --dir dist
+            hash=$(sha256sum "dist/$file" | cut -d' ' -f1)
+            grep -F "\`$file\`" notes.md | grep -qF "$hash" || { echo "::error::$file differs from the release notes"; exit 1; }
+            echo "$hash  $file"
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist
+          if-no-files-found: error
+
+  publish:
+    needs: files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/project/pbip-documenter/
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  install:
+    name: Install it from PyPI like a user
+    needs: publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          for try in 1 2 3 4 5 6 7 8; do  # a new version takes a moment to appear
+            pipx install "pbip-documenter==${TAG#v}" && break
+            sleep 20
+          done
+          pbip-documenter --version
+          pbip-documenter examples/contoso-retail --mode full --output "$RUNNER_TEMP/contoso.docx"
+          test -s "$RUNNER_TEMP/contoso.docx"

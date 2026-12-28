@@ -34,6 +34,10 @@ ruff/mypy for a quick check.
 ## Releasing
 
 Releases are cut from `main` via version tags; `release.yml`
-publishes to PyPI and attaches the built distributions to the
-GitHub release. Bump the version in
-`pbip_documenter/version.py` and add a `CHANGELOG.md` entry first.
+builds the files and attaches them to the GitHub release. Bump the
+version in `pbip_documenter/version.py` and add a `CHANGELOG.md`
+entry first.
+
+`pypi.yml` then uploads the package files of that release to PyPI,
+unchanged. It is started by hand on `main` with the release tag. An
+uploaded version can never be replaced, only followed by a new one.

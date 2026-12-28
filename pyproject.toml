@@ -5,8 +5,8 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pbip-documenter"
 dynamic = ["version"]
-description = "Generate Word design-specification documents from Power BI PBIP projects"
-readme = "README.md"
+description = "Power BI documentation generator: turns PBIP, PBIR and TMDL projects into editable Word specifications"
+readme = "docs/PYPI.md"  # PyPI cannot follow the relative links of README.md
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.10"
@@ -14,10 +14,13 @@ authors = [
     {name = "Jakub Holasek"}
 ]
 keywords = [
+    "power-bi",
     "powerbi",
     "pbip",
     "pbir",
     "documentation",
+    "documentation-generator",
+    "semantic-model",
     "docx",
     "word",
     "tmdl",
@@ -92,8 +95,10 @@ pbip-documenter = "pbip_documenter.bootstrap:main"
 pbip-quality = "pbip_documenter.quality:main"
 
 [project.urls]
-Homepage = "https://github.com/analienx/pbidocumenter"
+Homepage = "https://analienx.github.io/pbidocumenter/"
 Documentation = "https://github.com/analienx/pbidocumenter/blob/main/README.md"
+"Sample document" = "https://github.com/analienx/pbidocumenter/blob/main/docs/samples/Contoso-Retail-full.pdf"
+Changelog = "https://github.com/analienx/pbidocumenter/blob/main/CHANGELOG.md"
 Repository = "https://github.com/analienx/pbidocumenter"
 Issues = "https://github.com/analienx/pbidocumenter/issues"
 
