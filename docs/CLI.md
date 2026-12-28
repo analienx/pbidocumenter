@@ -6,11 +6,11 @@
 
 ## Get started
 
-Install the current source:
+Install the latest release:
 
-    pipx install "git+https://github.com/analienx/pbidocumenter.git@main"
+    pipx install pbip-documenter
 
-`pipx` is not present on a stock Windows install: `python -m pip install --user pipx`, then `python -m pipx ensurepath`, then reopen the terminal. A plain `pip install` of the same URL works as well, and the release page carries a standalone Windows zip that needs no Python.
+`pipx` is not present on a stock Windows install: `python -m pip install --user pipx`, then `python -m pipx ensurepath`, then reopen the terminal. A plain `pip install pbip-documenter` works as well, and the release page carries a standalone Windows zip that needs no Python.
 
 The four commands (`generate` is shown as a preview, then for real):
 
@@ -156,7 +156,7 @@ The optional --details includes table and page names, but never exports raw DAX 
 
 The [GitHub CI](../.github/workflows/ci.yml) verifies installed-package CLI commands on Linux and Windows. Existing acceptance also tests DOCX shape/connector integrity and actual PDF rendering. These tests validate the fictional public Contoso example, not arbitrary private projects.
 
-**Distribution:** releases are published on GitHub only, after CI has passed for the tagged commit. The project is not on PyPI.
+**Distribution:** releases are published on GitHub after CI has passed for the tagged commit. The same package files are then uploaded to [PyPI](https://pypi.org/project/pbip-documenter/), unchanged.
 
 ## Living documentation: version continuity
 
