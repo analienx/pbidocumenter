@@ -2,7 +2,7 @@
 
 **PBIPDocumenter generates Word specifications; [Visual Quality System](https://github.com/analienx/visual-quality-system) checks and repairs Power BI reports.** You can use both without merging their parsers or making Word mandatory for Power BI quality.
 
-Install VQS **into the same Python environment** as PBIPDocumenter. VQS requires **Python 3.11 or newer** (PBIPDocumenter alone supports Python 3.10). If your existing `pipx` installation uses Python 3.10, first reinstall PBIPDocumenter with a newer interpreter (for example, `pipx install --python python3.12 "git+https://github.com/analienx/pbidocumenter.git@main"`; this project is not published on PyPI, so install it by URL, never by bare name). For the `pipx` installation shown above:
+Install VQS **into the same Python environment** as PBIPDocumenter. VQS requires **Python 3.11 or newer** (PBIPDocumenter alone supports Python 3.10). If your existing `pipx` installation uses Python 3.10, first reinstall PBIPDocumenter with a newer interpreter (for example, `pipx install --python python3.12 pbip-documenter`). For the `pipx` installation shown above:
 
 ```powershell
 pipx inject pbip-documenter "git+https://github.com/analienx/visual-quality-system.git@v0.1.0"

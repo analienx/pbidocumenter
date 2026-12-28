@@ -11,6 +11,7 @@
 </p>
 <p align="center">
   <a href="https://github.com/analienx/pbidocumenter/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/analienx/pbidocumenter?label=release&color=1F4099"></a>
+  <a href="https://pypi.org/project/pbip-documenter/"><img alt="PyPI" src="https://img.shields.io/pypi/v/pbip-documenter?label=pypi&color=1F4099"></a>
   <a href="https://github.com/analienx/pbidocumenter/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/analienx/pbidocumenter/actions/workflows/ci.yml/badge.svg"></a>
   <img alt="Python 3.10 or newer" src="https://img.shields.io/badge/python-3.10%2B-304C70">
   <a href="LICENSE"><img alt="Apache-2.0 license" src="https://img.shields.io/badge/license-Apache--2.0-304C70"></a>
@@ -28,7 +29,7 @@
 ## Try it in two commands
 
 ```bash
-pipx install "git+https://github.com/analienx/pbidocumenter.git@main"
+pipx install pbip-documenter
 pbip-documenter "/path/to/YourProject" --mode full
 ```
 
@@ -41,7 +42,9 @@ The Word file appears under `Exported Documents/` in your working folder. Leave 
 
 <br>
 
-**Without `pipx`:** `python -m pip install --user pipx`, then `python -m pipx ensurepath`, and reopen the terminal. Plain `pip install "git+https://github.com/analienx/pbidocumenter.git@main"` works too.
+**Without `pipx`:** `python -m pip install --user pipx`, then `python -m pipx ensurepath`, and reopen the terminal. Plain `pip install pbip-documenter` works too.
+
+**The newest code before its release:** `pipx install "git+https://github.com/analienx/pbidocumenter.git@main"`. To update later: `pipx upgrade pbip-documenter`.
 
 **Several projects:** keep them in a `Reports` folder and run the command with no path at all.
 
@@ -63,7 +66,7 @@ A folder is treated as **one project** when it holds its own `.pbip` (or is itse
 
 </details>
 
-> **This project is not published on PyPI**, so a package installed under that name is not this project. Every release file is listed with its SHA-256 on the release page.
+> The [package on PyPI](https://pypi.org/project/pbip-documenter/) is the same file as in the GitHub release, where every file is listed with its SHA-256.
 
 ## Explore an actual generated document
 

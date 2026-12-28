@@ -22,7 +22,7 @@ python -m pip install "git+https://github.com/analienx/visual-quality-system.git
 python -m pip install "git+https://github.com/analienx/pbidocumenter.git@main"
 ```
 
-<sub>This record originally installed `pbip-documenter` by name. The project is not published on PyPI, so install it by URL.</sub>
+<sub>This record originally installed `pbip-documenter` by name. The project was not on PyPI at that time, so the commands use its URL.</sub>
 
 Create `C:\private\desktop-authorized.json` **outside** the PBIP and its semantic model:
 
