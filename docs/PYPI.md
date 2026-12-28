@@ -15,7 +15,7 @@ The Word file appears under `Exported Documents/`. Everything runs on your compu
 
 ## What you get
 
-- **The model:** tables, columns, relationships and hierarchies, drawn as native Word shapes.
+- **The model:** tables and columns with their descriptions, and relationships and hierarchies drawn as native Word shapes.
 - **The logic:** every measure with its description and DAX code, calculated columns, calculation groups and Power Query.
 - **The report:** a wireframe of each page, with the fields, filters and sorting behind every visual.
 - **Security:** which rows each role sees, and what is hidden from it.
@@ -27,7 +27,7 @@ It reads Power BI projects in the current format (PBIR and TMDL) and the older o
 
 ## Tested on real projects
 
-Changes to the readers are checked on 223 reports and 226 models from 86 public repositories, against Microsoft's own model reader. [How the check works](https://github.com/analienx/pbidocumenter/blob/main/docs/ARCHITECTURE.md#checked-on-public-projects)
+Changes to the readers are checked on 223 reports and 226 models from 86 public repositories. What is read from the models is compared with Microsoft's own model reader, and the documents are searched for it. [How the check works](https://github.com/analienx/pbidocumenter/blob/main/docs/ARCHITECTURE.md#checked-on-public-projects)
 
 ## For scripts and AI agents
 
