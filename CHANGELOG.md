@@ -1,5 +1,12 @@
 # Changelog
 
+## 6.3.1 — 2026-12-28
+
+**Ready for PyPI, Python's package site.** The documents are the same as in 6.3.0.
+
+- The package has a description page of its own, with full web addresses, and links to the website, a sample document and this changelog.
+- A separate workflow, started by hand, uploads the files of a GitHub release to PyPI unchanged, after comparing them with the hashes in the release notes. No password is stored.
+
 ## 6.3.0 — 2026-12-26
 
 **The document now holds what the project holds.** The project files are read by Microsoft's published rules instead of by a list of known patterns, and the result is compared with Microsoft's own model reader on public projects.
