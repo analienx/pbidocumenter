@@ -76,5 +76,5 @@ jobs:
             sleep 20
           done
           pbip-documenter --version
-          pbip-documenter generate examples/contoso-retail --mode full --strict --output-dir "$RUNNER_TEMP/out" --json
-          ls "$RUNNER_TEMP"/out/*/*.docx "$RUNNER_TEMP"/out/*.docx 2>/dev/null | grep docx
+          pbip-documenter examples/contoso-retail --mode full --output "$RUNNER_TEMP/contoso.docx"
+          test -s "$RUNNER_TEMP/contoso.docx"
